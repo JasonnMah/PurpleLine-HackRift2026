@@ -1,0 +1,103 @@
+package sg.purpleline.scout;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.os.SystemClock;
+import android.util.Log;
+
+import com.google.android.gms.tasks.Tasks;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.Text;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
+
+import org.json.JSONException;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Checks one screenshot. Gemini gives the full check. If Gemini can't be reached, Scout reads the
+ * text on the phone and runs the basic off-app payment check instead. Call {@link #analyze} off the
+ * main thread.
+ */
+final class ScamAnalyzer implements AutoCloseable {
+    private static final String TAG = "ScoutAnalyzer";
+
+    private final TextRecognizer recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+    private final GeminiClient gemini;
+
+    ScamAnalyzer(Context context) {
+        GeminiClient client = null;
+        try {
+            client = new GeminiClient(BuildConfig.GEMINI_API_KEY, BuildConfig.GEMINI_MODEL,
+                    BuildConfig.GEMINI_THINKING_LEVEL, asset(context, "scam_check.json"));
+        } catch (IOException | JSONException error) {
+            Log.e(TAG, "Can't load scam_check.json", error);
+        }
+        gemini = client;
+    }
+
+    static boolean hasAiKey() {
+        return !BuildConfig.GEMINI_API_KEY.trim().isEmpty();
+    }
+
+    Verdict analyze(Bitmap screen) {
+        long start = SystemClock.elapsedRealtime();
+        if (Images.looksBlank(screen)) {
+            return Verdict.cannotCheck("Scout can't see this screen",
+                    "This app hides its screen from other apps, so Scout can't check it.");
+        }
+        Bitmap upload = Images.fit(screen, Images.UPLOAD_EDGE);
+        String note = GeminiClient.Failure.NO_KEY.note;
+        if (gemini != null && hasAiKey()) {
+            try {
+                Verdict verdict = VerdictParser.parse(gemini.check(Images.jpeg(upload, 82)));
+                return verdict.withSource(Verdict.Source.AI, "", SystemClock.elapsedRealtime() - start);
+            } catch (GeminiClient.GeminiException error) {
+                Log.w(TAG, "Gemini check failed", error);
+                note = error.failure.note;
+            } catch (JSONException error) {
+                Log.w(TAG, "Gemini answer wasn't valid JSON", error);
+                note = GeminiClient.Failure.FAILED.note;
+            }
+        } else if (gemini == null) {
+            note = GeminiClient.Failure.FAILED.note;
+        }
+        try {
+            Text read = Tasks.await(recognizer.process(InputImage.fromBitmap(upload, 0)), 10, TimeUnit.SECONDS);
+            Verdict basic = LocalCheck.check(paragraphs(read));
+            return basic.withSource(basic.source, note, SystemClock.elapsedRealtime() - start);
+        } catch (Exception error) {
+            Log.w(TAG, "On-device text check failed", error);
+            return Verdict.cannotCheck("Scout couldn't check this screen", "Scout couldn't read the words on this screen.")
+                    .withSource(Verdict.Source.NONE, note, SystemClock.elapsedRealtime() - start);
+        }
+    }
+
+    /** One line per text block, so a sentence or phone number that wraps on screen stays together. */
+    private static String paragraphs(Text read) {
+        StringBuilder text = new StringBuilder();
+        for (Text.TextBlock block : read.getTextBlocks()) {
+            text.append(block.getText().replace('\n', ' ')).append('\n');
+        }
+        return text.toString();
+    }
+
+    @Override
+    public void close() {
+        recognizer.close();
+    }
+
+    private static String asset(Context context, String name) throws IOException {
+        try (InputStream in = context.getAssets().open(name); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[8192];
+            for (int count; (count = in.read(buffer)) != -1; ) out.write(buffer, 0, count);
+            return out.toString(StandardCharsets.UTF_8.name());
+        }
+    }
+}

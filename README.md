@@ -3,18 +3,45 @@ Team PurpleLine's repo for HackRift 2026
 
 ## Scout
 
-Scout is a Shopee Singapore shopping guide prototype. Start with **Try the guided demo**. Tap the purple bubble, open a marked monitor and read the evidence and next step. Switch from the office monitor goal to the HDR editing goal and scan again to see how the fit changes while the payment warning stays.
+Scout is a scam check for older and first-time online shoppers in Singapore. A purple **Check** pill floats over any app. When a shopper is unsure about a listing, a checkout page or a seller's message, they tap it. Scout takes one picture of the screen, checks it for scam warning signs, and shows a large, plain-English verdict that it also reads aloud:
 
-For a real listing, open Shopee and take a screenshot of the product page. Share it to Scout or choose it under **Scan a screenshot**, then select one listing on the image. Scout reads the text on-device and explains what it found. The demo bubble runs inside Scout’s sample marketplace. Live Shopee scans use a screenshot chosen by the shopper. The evidence count describes visible listing information. Product authenticity remains unverified.
+- **Green:** no warning signs seen.
+- **Yellow:** be careful, or there isn't enough on screen to judge.
+- **Red:** stop, this looks like a scam.
 
-### Run
+On yellow and red, **Ask family to check** opens WhatsApp with the warning and the screenshot, ready to send to a saved family member.
 
-Open the repo in Android Studio with JDK 17 and Android SDK 35. Use Gradle 8.9 and run the **app** configuration on an Android phone or emulator running API 26 or later with an updated Android System WebView. With Gradle on your PATH, run:
+Scout checks for three kinds of warning sign:
+- Requests to pay or chat outside the app (PayNow or bank transfer to a person, deposits, WhatsApp or Telegram, phone numbers, outside links).
+- Prices that look too good to be true, or pressure to pay quickly.
+- New or unproven sellers.
 
-`gradle :app:assembleDebug`
+The AI check uses Google Gemini. If Gemini can't be reached, Scout reads the screen's text on the phone and does a basic check for requests to pay or chat outside the app. The basic check never shows green. Scout looks for warning signs only. It can't confirm that a seller or product is genuine.
 
-The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`. The sample marketplace can also be opened in a desktop browser using `app/src/main/assets/scout/index.html`. Shopee launch and screenshot OCR are Android features.
+### Set up
 
-Run the listing decision checks with Node 18 or later:
+1. Copy `.env.example` to `.env` in the repo root and set `GEMINI_API_KEY`. Get a key from Google AI Studio. `.env` is ignored by git.
+2. Open the repo in Android Studio with JDK 17 or later and Android SDK 35. Run the **app** configuration on an Android 8.0 (API 26) or later phone or emulator. From the command line, run `gradlew assembleDebug`. The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+3. After changing `.env`, rebuild. The key is read at build time.
 
-`node --test tests/scout-engine.test.cjs`
+The key is built into the APK, so anyone who has the APK can extract it. This is a prototype shortcut. Use a key made only for this demo, don't publish the APK, and delete the key after HackRift.
+
+### Use
+
+1. Open Scout and tap **Turn on the Check pill**. Allow **Display over other apps**, then allow screen sharing and choose **Entire screen**.
+2. Save a family member's name and mobile number.
+3. Open Shopee, Carousell or WhatsApp and tap **Check** on any screen. Drag the pill to move it.
+
+You can also try the three practice examples, choose a screenshot, or share a screenshot to Scout from another app.
+
+When the shopper taps Check, Scout sends that one screenshot to Gemini, with `store: false`. Don't tap it on screens that show card numbers, passwords or one-time passwords (OTPs). Some banking and payment apps block screen capture. Scout then says it can't see the screen.
+
+### Test
+
+- Unit tests: `gradlew testDebugUnitTest`
+- Scam benchmark (needs a key and your own screenshots): see `tests/benchmark/README.md`, then run `node tests/benchmark/run.cjs` with Node 18 or later.
+- User test with older shoppers: `docs/user-test-sheet.md`
+
+### Change the AI check
+
+The prompt, the warning-sign rules and the JSON schema are in `app/src/main/assets/scam_check.json`. The app and the benchmark both read this file. Set `GEMINI_MODEL` and `GEMINI_THINKING_LEVEL` in `.env` to try other models. The default is `gemini-3.5-flash-lite`, which is the fastest. `gemini-4-hydrogen` with `GEMINI_THINKING_LEVEL=low` is more careful but slower.

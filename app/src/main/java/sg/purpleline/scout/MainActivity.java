@@ -1,248 +1,378 @@
 package sg.purpleline.scout;
 
+import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
-import android.graphics.Rect;
+import android.media.projection.MediaProjectionConfig;
+import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.util.Base64;
-import android.webkit.JavascriptInterface;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebResourceResponse;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.text.InputType;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
 
-import androidx.webkit.WebViewAssetLoader;
-
-import com.google.mlkit.vision.common.InputImage;
-import com.google.mlkit.vision.text.Text;
-import com.google.mlkit.vision.text.TextRecognition;
-import com.google.mlkit.vision.text.TextRecognizer;
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
-
-import org.json.JSONArray;
-import org.json.JSONException;
-import org.json.JSONObject;
-
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+/** Setup screen: turn the pill on, save a family contact, and check screenshots or practice examples. */
 public final class MainActivity extends Activity {
-    private static final String SCOUT_PAGE = "https://appassets.androidplatform.net/assets/scout/index.html";
     private static final String SHOPEE = "com.shopee.sg";
     private static final int PICK_SCREENSHOT = 1;
-    private static final int MAX_IMAGE_EDGE = 1920;
+    private static final int SCREEN_CAPTURE = 2;
+    private static final int NOTIFICATIONS = 3;
 
-    private final ExecutorService imageWorker = Executors.newSingleThreadExecutor();
-    private final TextRecognizer recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
-    private WebView webView;
-    private Uri pendingScreenshot;
-    private boolean ready;
-    private int scanRequest;
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private ScamAnalyzer analyzer;
+    private Speaker speaker;
+
+    private FrameLayout root;
+    private ResultLayer results;
+    private TextView pillStatus;
+    private Button pillButton;
+    private boolean waitingForOverlayPermission;
+    private Bitmap lastShot;
+    private int checkId;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        pendingScreenshot = sharedScreenshot(getIntent());
-
-        webView = new WebView(this);
-        webView.getSettings().setJavaScriptEnabled(true);
-        webView.getSettings().setDomStorageEnabled(true);
-        webView.getSettings().setAllowContentAccess(false);
-        webView.getSettings().setAllowFileAccess(false);
-        webView.addJavascriptInterface(new AndroidBridge(), "ScoutAndroid");
-        WebViewAssetLoader assets = new WebViewAssetLoader.Builder()
-                .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
-                .build();
-        webView.setWebViewClient(new WebViewClient() {
-            @Override
-            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                return assets.shouldInterceptRequest(request.getUrl());
-            }
-
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return true;
-            }
-
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                if (!SCOUT_PAGE.equals(url)) return;
-                ready = true;
-                if (pendingScreenshot != null) {
-                    readScreenshot(pendingScreenshot);
-                    pendingScreenshot = null;
-                }
-            }
-        });
-        setContentView(webView);
-        webView.loadUrl(SCOUT_PAGE);
+        analyzer = new ScamAnalyzer(this);
+        speaker = new Speaker(this);
+        if (!PillService.running) FamilyShare.clear(this);
+        buildScreen();
+        handleShare(getIntent());
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        Uri screenshot = sharedScreenshot(intent);
-        if (screenshot == null) return;
-        if (ready) readScreenshot(screenshot);
-        else pendingScreenshot = screenshot;
+        handleShare(intent);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (waitingForOverlayPermission && Settings.canDrawOverlays(this)) {
+            waitingForOverlayPermission = false;
+            startPill();
+        }
+        // The service updates its flag right after it starts, so check again shortly.
+        refreshPillStatus();
+        main.postDelayed(this::refreshPillStatus, 600);
+    }
+
+    private void buildScreen() {
+        root = new FrameLayout(this);
+        root.setBackgroundColor(Ui.PAPER);
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        int pad = Ui.dp(this, 20);
+        page.setPadding(pad, Ui.dp(this, 28), pad, Ui.dp(this, 32));
+        scroll.addView(page);
+        root.addView(scroll);
+        setContentView(root);
+
+        page.addView(Ui.text(this, "Scout", 34, Ui.PURPLE, true));
+        page.addView(Ui.text(this, "Your scam check for online shopping", 21, Ui.INK, true), Ui.fullWidth(this, 2));
+        page.addView(Ui.text(this, "Not sure about a listing, a checkout page or a seller's message? "
+                + "Tap the purple Check pill. Scout tells you what looks wrong and what to do.", 19, Ui.MUTED, false),
+                Ui.fullWidth(this, 10));
+
+        LinearLayout pillCard = section(page, "1. Turn on the Check pill");
+        pillStatus = Ui.text(this, "", 19, Ui.INK, false);
+        pillCard.addView(pillStatus, Ui.fullWidth(this, 6));
+        pillButton = Ui.button(this, "", true);
+        pillButton.setOnClickListener(view -> {
+            if (PillService.running) {
+                PillService.stop(this);
+                main.postDelayed(this::refreshPillStatus, 300);
+            } else {
+                startPill();
+            }
+        });
+        pillCard.addView(pillButton, Ui.fullWidth(this, 12));
+        Button shopee = Ui.button(this, "Open Shopee", false);
+        shopee.setOnClickListener(view -> openShopee());
+        pillCard.addView(shopee, Ui.fullWidth(this, 10));
+
+        LinearLayout family = section(page, "2. Who should check with you?");
+        family.addView(Ui.text(this, "Scout can send a warning and the screenshot to this person on WhatsApp.",
+                18, Ui.MUTED, false), Ui.fullWidth(this, 4));
+        EditText name = field("Name, for example Mei Ling", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        name.setText(FamilyShare.name(this));
+        family.addView(name, Ui.fullWidth(this, 12));
+        EditText phone = field("Mobile number, for example 9123 4567", InputType.TYPE_CLASS_PHONE);
+        phone.setText(FamilyShare.phone(this));
+        family.addView(phone, Ui.fullWidth(this, 10));
+        Button save = Ui.button(this, "Save", false);
+        save.setOnClickListener(view -> {
+            String number = phone.getText().toString();
+            if (!number.trim().isEmpty() && FamilyMessage.whatsAppNumber(number).isEmpty()) {
+                Toast.makeText(this, "Check the mobile number. Use 8 digits, or add the country code.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            FamilyShare.save(this, name.getText().toString(), number);
+            Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show();
+        });
+        family.addView(save, Ui.fullWidth(this, 10));
+
+        LinearLayout practice = section(page, "3. Practise or check a screenshot");
+        for (int i = 0; i < DemoSamples.TITLES.length; i++) {
+            int which = i;
+            Button sample = Ui.button(this, DemoSamples.TITLES[i], false);
+            sample.setOnClickListener(view -> check(DemoSamples.render(which)));
+            practice.addView(sample, Ui.fullWidth(this, i == 0 ? 4 : 10));
+        }
+        Button pick = Ui.button(this, "Choose a screenshot", false);
+        pick.setOnClickListener(view -> pickScreenshot());
+        practice.addView(pick, Ui.fullWidth(this, 10));
+
+        String ai = ScamAnalyzer.hasAiKey()
+                ? "AI check is on (" + BuildConfig.GEMINI_MODEL + ")."
+                : "AI check is off, so Scout only does a basic check. Add GEMINI_API_KEY to .env and rebuild.";
+        page.addView(Ui.text(this, ai + "\n\nWhen you tap Check, Scout sends a picture of your screen to Google's "
+                + "Gemini AI. Don't tap it on screens that show card numbers, passwords or OTPs.\n\n"
+                + "Scout looks for warning signs. It can't promise that a seller or product is genuine.",
+                15, Ui.MUTED, false), Ui.fullWidth(this, 24));
+
+        results = new ResultLayer(this);
+        results.setVisibility(View.GONE);
+        root.addView(results, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private LinearLayout section(LinearLayout page, String title) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(Ui.outlined(this, Ui.SURFACE, Ui.LINE, 20));
+        int pad = Ui.dp(this, 16);
+        card.setPadding(pad, pad, pad, pad);
+        card.addView(Ui.text(this, title, 22, Ui.INK, true));
+        page.addView(card, Ui.fullWidth(this, 20));
+        return card;
+    }
+
+    private EditText field(String hint, int type) {
+        EditText field = new EditText(this);
+        field.setHint(hint);
+        field.setInputType(type);
+        field.setTextSize(20);
+        field.setTextColor(Ui.INK);
+        field.setHintTextColor(Ui.MUTED);
+        field.setSingleLine(true);
+        field.setMinHeight(Ui.dp(this, 60));
+        int pad = Ui.dp(this, 14);
+        field.setPadding(pad, 0, pad, 0);
+        field.setBackground(Ui.outlined(this, Ui.SURFACE, Ui.LINE, 14));
+        return field;
+    }
+
+    private void refreshPillStatus() {
+        if (isDestroyed()) return;
+        boolean on = PillService.running;
+        pillStatus.setText(on
+                ? "The pill is on. Open your shopping app or chat, then tap Check."
+                : "The pill is off. Turn it on, then open Shopee, Carousell or WhatsApp.");
+        pillButton.setText(on ? "Turn off the Check pill" : "Turn on the Check pill");
+    }
+
+    // Turning the pill on takes three Android permissions, asked one at a time.
+    private void startPill() {
+        if (!Settings.canDrawOverlays(this)) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Allow Scout to show the pill")
+                    .setMessage("On the next screen, find Scout and switch on \"Display over other apps\". Then come back here.")
+                    .setPositiveButton("Continue", (dialog, which) -> {
+                        waitingForOverlayPermission = true;
+                        try {
+                            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
+                        } catch (ActivityNotFoundException error) {
+                            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
+                        }
+                    })
+                    .setNegativeButton("Not now", null)
+                    .show();
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                && !getPreferences(MODE_PRIVATE).getBoolean("asked_notifications", false)) {
+            getPreferences(MODE_PRIVATE).edit().putBoolean("asked_notifications", true).apply();
+            requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, NOTIFICATIONS);
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Let Scout see your screen")
+                .setMessage("Scout only takes a picture of the screen when you tap Check. "
+                        + "If Android asks, choose \"Entire screen\", then tap Start.")
+                .setPositiveButton("Continue", (dialog, which) -> requestScreenCapture())
+                .setNegativeButton("Not now", null)
+                .show();
     }
 
     @SuppressWarnings("deprecation")
-    private static Uri sharedScreenshot(Intent intent) {
-        if (!Intent.ACTION_SEND.equals(intent.getAction())) return null;
-        if (Build.VERSION.SDK_INT >= 33) {
-            return intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class);
-        }
-        return intent.getParcelableExtra(Intent.EXTRA_STREAM);
+    private void requestScreenCapture() {
+        MediaProjectionManager projection = getSystemService(MediaProjectionManager.class);
+        Intent consent = Build.VERSION.SDK_INT >= 34
+                ? projection.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+                : projection.createScreenCaptureIntent();
+        startActivityForResult(consent, SCREEN_CAPTURE);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] grants) {
+        super.onRequestPermissionsResult(request, permissions, grants);
+        if (request == NOTIFICATIONS) startPill();
     }
 
     @Override
     @SuppressWarnings("deprecation")
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == PICK_SCREENSHOT && result == RESULT_OK && data != null && data.getData() != null) {
-            readScreenshot(data.getData());
+        if (request == SCREEN_CAPTURE) {
+            if (result != RESULT_OK || data == null) {
+                Toast.makeText(this, "The pill needs to see the screen to check it. Try again when you're ready.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            startForegroundService(new Intent(this, PillService.class)
+                    .setAction(PillService.ACTION_START)
+                    .putExtra(PillService.EXTRA_RESULT_CODE, result)
+                    .putExtra(PillService.EXTRA_PROJECTION, data));
+            Toast.makeText(this, "The Check pill is on.", Toast.LENGTH_SHORT).show();
+            main.postDelayed(this::refreshPillStatus, 600);
+        } else if (request == PICK_SCREENSHOT && result == RESULT_OK && data != null && data.getData() != null) {
+            checkUri(data.getData());
         }
     }
 
-    private void readScreenshot(Uri uri) {
+    @SuppressWarnings("deprecation")
+    private void handleShare(Intent intent) {
+        if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return;
+        Uri uri = Build.VERSION.SDK_INT >= 33
+                ? intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class)
+                : intent.getParcelableExtra(Intent.EXTRA_STREAM);
+        if (uri != null) checkUri(uri);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void pickScreenshot() {
+        Intent picker = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);
+        try {
+            startActivityForResult(picker, PICK_SCREENSHOT);
+        } catch (ActivityNotFoundException error) {
+            Toast.makeText(this, "No photo picker found. Share a screenshot to Scout instead.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void checkUri(Uri uri) {
         if (!"content".equals(uri.getScheme())) {
-            showError("Share or choose an image from your phone.");
+            Toast.makeText(this, "Share or choose a picture from your phone.", Toast.LENGTH_LONG).show();
             return;
         }
-        int request = ++scanRequest;
-        webView.evaluateJavascript("window.scoutNative.imageLoading()", null);
-        imageWorker.execute(() -> {
+        int id = ++checkId;
+        showLoading();
+        worker.execute(() -> {
             try {
-                Bitmap bitmap = decodeScreenshot(uri);
-                ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 84, bytes);
-                String image = "data:image/jpeg;base64," + Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP);
-                runOnUiThread(() -> {
-                    if (request != scanRequest || isDestroyed()) return;
-                    recognizer.process(InputImage.fromBitmap(bitmap, 0)).addOnCompleteListener(task -> {
-                        if (request != scanRequest || isDestroyed()) return;
-                        if (!task.isSuccessful()) {
-                            showError("Scout couldn't read this image. Try a clear screenshot of a Shopee listing.");
-                            return;
-                        }
-                        showScreenshot(image, task.getResult(), bitmap.getWidth(), bitmap.getHeight());
-                    });
-                });
+                Bitmap bitmap = Images.decode(getContentResolver(), uri);
+                runCheck(id, bitmap);
             } catch (IOException | RuntimeException error) {
-                runOnUiThread(() -> {
-                    if (request == scanRequest && !isDestroyed()) {
-                        showError("Scout couldn't open this screenshot. Choose another image.");
-                    }
+                main.post(() -> {
+                    if (id != checkId) return;
+                    closeResults();
+                    Toast.makeText(this, "Scout couldn't open this picture. Choose another one.", Toast.LENGTH_LONG).show();
                 });
             }
         });
     }
 
-    private Bitmap decodeScreenshot(Uri uri) throws IOException {
-        BitmapFactory.Options options = new BitmapFactory.Options();
-        options.inJustDecodeBounds = true;
-        try (InputStream input = getContentResolver().openInputStream(uri)) {
-            BitmapFactory.decodeStream(input, null, options);
-        }
-        if (options.outWidth < 1 || options.outHeight < 1) throw new IOException("Invalid image");
-        options.inSampleSize = 1;
-        int longEdge = Math.max(options.outWidth, options.outHeight);
-        while (longEdge / options.inSampleSize > MAX_IMAGE_EDGE * 2) options.inSampleSize *= 2;
-        options.inJustDecodeBounds = false;
-        try (InputStream input = getContentResolver().openInputStream(uri)) {
-            Bitmap bitmap = BitmapFactory.decodeStream(input, null, options);
-            if (bitmap == null) throw new IOException("Unreadable image");
-            int decodedEdge = Math.max(bitmap.getWidth(), bitmap.getHeight());
-            if (decodedEdge <= MAX_IMAGE_EDGE) return bitmap;
-            float ratio = (float) MAX_IMAGE_EDGE / decodedEdge;
-            return Bitmap.createScaledBitmap(bitmap, Math.max(1, Math.round(bitmap.getWidth() * ratio)),
-                    Math.max(1, Math.round(bitmap.getHeight() * ratio)), true);
+    private void check(Bitmap screen) {
+        int id = ++checkId;
+        showLoading();
+        worker.execute(() -> runCheck(id, screen));
+    }
+
+    private void runCheck(int id, Bitmap screen) {
+        Verdict verdict = analyzer.analyze(screen);
+        main.post(() -> {
+            if (id == checkId && !isDestroyed()) showVerdict(screen, verdict);
+        });
+    }
+
+    private void showLoading() {
+        speaker.stop();
+        results.setVisibility(View.VISIBLE);
+        results.show(VerdictPanel.loading(this, "Checking this screen…", this::closeResults), this::closeResults);
+    }
+
+    private void showVerdict(Bitmap screen, Verdict verdict) {
+        lastShot = screen;
+        results.setVisibility(View.VISIBLE);
+        results.show(VerdictPanel.verdict(this, verdict, FamilyShare.name(this), new VerdictPanel.Actions() {
+            @Override
+            public void onReadAgain() {
+                speaker.speak(verdict.spokenText());
+            }
+
+            @Override
+            public void onAskFamily() {
+                FamilyShare.send(MainActivity.this, lastShot, verdict);
+            }
+
+            @Override
+            public void onClose() {
+                closeResults();
+            }
+        }), this::closeResults);
+        if (!speaker.speak(verdict.spokenText())) {
+            Toast.makeText(this, "This phone can't read text aloud.", Toast.LENGTH_SHORT).show();
         }
     }
 
-    private void showScreenshot(String image, Text read, int width, int height) {
-        JSONArray lines = new JSONArray();
-        try {
-            for (Text.TextBlock block : read.getTextBlocks()) {
-                for (Text.Line line : block.getLines()) {
-                    Rect box = line.getBoundingBox();
-                    if (box == null) continue;
-                    lines.put(new JSONObject()
-                            .put("text", line.getText())
-                            .put("left", (double) box.left / width)
-                            .put("top", (double) box.top / height)
-                            .put("right", (double) box.right / width)
-                            .put("bottom", (double) box.bottom / height));
-                }
-            }
-        } catch (JSONException error) {
-            showError("Scout couldn't prepare the screenshot. Try another image.");
+    private void closeResults() {
+        checkId++;
+        speaker.stop();
+        results.removeAllViews();
+        results.setVisibility(View.GONE);
+    }
+
+    private void openShopee() {
+        Intent launch = getPackageManager().getLaunchIntentForPackage(SHOPEE);
+        if (launch == null) {
+            Toast.makeText(this, "Shopee isn't on this phone. You can still use the practice examples.", Toast.LENGTH_LONG).show();
             return;
         }
-        webView.evaluateJavascript("window.scoutNative.imageReady(" + JSONObject.quote(image)
-                + ", JSON.parse(" + JSONObject.quote(lines.toString()) + "))", null);
-    }
-
-    private void showError(String message) {
-        webView.evaluateJavascript("window.scoutNative.showError(" + JSONObject.quote(message) + ")", null);
+        startActivity(launch);
     }
 
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
-        webView.evaluateJavascript("window.scoutNative.back()", handled -> {
-            if (!"true".equals(handled)) finish();
-        });
+        if (results.getVisibility() == View.VISIBLE) closeResults();
+        else super.onBackPressed();
     }
 
     @Override
     protected void onDestroy() {
-        imageWorker.shutdownNow();
-        recognizer.close();
-        webView.removeJavascriptInterface("ScoutAndroid");
-        webView.destroy();
+        main.removeCallbacksAndMessages(null);
+        worker.shutdownNow();
+        analyzer.close();
+        speaker.shutdown();
         super.onDestroy();
-    }
-
-    private final class AndroidBridge {
-        @JavascriptInterface
-        public void openShopee() {
-            runOnUiThread(() -> {
-                Intent launch = getPackageManager().getLaunchIntentForPackage(SHOPEE);
-                if (launch == null) {
-                    showError("Shopee Singapore isn't available on this phone. You can still try the demo.");
-                    return;
-                }
-                try {
-                    startActivity(launch);
-                } catch (ActivityNotFoundException error) {
-                    showError("Shopee couldn't open. You can still try the demo.");
-                }
-            });
-        }
-
-        @JavascriptInterface
-        @SuppressWarnings("deprecation")
-        public void pickScreenshot() {
-            runOnUiThread(() -> {
-                Intent picker = new Intent(Intent.ACTION_GET_CONTENT)
-                        .setType("image/*")
-                        .addCategory(Intent.CATEGORY_OPENABLE);
-                try {
-                    startActivityForResult(picker, PICK_SCREENSHOT);
-                } catch (ActivityNotFoundException error) {
-                    showError("An image picker isn't available. Share a screenshot to Scout instead.");
-                }
-            });
-        }
     }
 }

@@ -1,0 +1,98 @@
+package sg.purpleline.scout;
+
+import java.util.Collections;
+import java.util.List;
+
+/** One scam check result, shown to the shopper and sent to family. */
+public final class Verdict {
+    public enum Level { GREEN, YELLOW, RED }
+
+    /** Where the verdict came from. BASIC is the offline text check. NONE means nothing could be checked. */
+    public enum Source { AI, BASIC, NONE }
+
+    public static final class Flag {
+        public final String type;
+        public final String evidence;
+
+        public Flag(String type, String evidence) {
+            this.type = type;
+            this.evidence = evidence;
+        }
+
+        public String label() {
+            switch (type) {
+                case "off_platform": return "Asks you to pay or chat outside the app";
+                case "price_anomaly": return "Price looks too good to be true";
+                case "seller_credibility": return "Seller is new or unproven";
+                default: return "Other warning sign";
+            }
+        }
+    }
+
+    public final Level level;
+    public final String headline;
+    public final String reason;
+    public final String nextStep;
+    public final String familyMessage;
+    public final List<Flag> flags;
+    public final Source source;
+    /** Why the check was limited, or empty. */
+    public final String note;
+    public final long latencyMs;
+
+    public Verdict(Level level, String headline, String reason, String nextStep, String familyMessage,
+                   List<Flag> flags, Source source, String note, long latencyMs) {
+        this.level = level;
+        this.headline = headline;
+        this.reason = reason;
+        this.nextStep = nextStep;
+        this.familyMessage = familyMessage;
+        this.flags = Collections.unmodifiableList(flags);
+        this.source = source;
+        this.note = note;
+        this.latencyMs = latencyMs;
+    }
+
+    public Verdict withSource(Source source, String note, long latencyMs) {
+        return new Verdict(level, headline, reason, nextStep, familyMessage, flags, source, note, latencyMs);
+    }
+
+    public String levelLabel() {
+        switch (level) {
+            case GREEN: return "No warning signs seen";
+            case RED: return "Stop. This looks like a scam";
+            default: return "Be careful";
+        }
+    }
+
+    public String spokenText() {
+        return levelLabel() + ". " + headline + ". " + reason + " " + nextStep;
+    }
+
+    public boolean suggestsFamilyCheck() {
+        return level != Level.GREEN;
+    }
+
+    public static String defaultHeadline(Level level) {
+        switch (level) {
+            case GREEN: return "No warning signs on this screen";
+            case RED: return "This looks like a scam";
+            default: return "Some things need a closer look";
+        }
+    }
+
+    public static String defaultNextStep(Level level) {
+        switch (level) {
+            case GREEN: return "You can carry on. Always pay inside the app's own checkout.";
+            case RED: return "Don't pay. Go back and leave this listing or chat.";
+            default: return "Don't pay yet. Ask someone you trust to check it with you.";
+        }
+    }
+
+    /** A cautious result for when Scout can't see or read the screen. Never green. */
+    public static Verdict cannotCheck(String headline, String reason) {
+        return new Verdict(Level.YELLOW, headline, reason,
+                "Don't pay yet. Ask someone you trust to check it with you.",
+                "", Collections.emptyList(), Source.NONE, "", 0);
+    }
+}

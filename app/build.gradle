@@ -2,6 +2,24 @@ plugins {
     id 'com.android.application'
 }
 
+// Reads KEY=value pairs from the repo's .env file. The file is ignored by git.
+def dotEnv = [:]
+def envFile = rootProject.file('.env')
+if (envFile.isFile()) {
+    envFile.eachLine('UTF-8') { line ->
+        def entry = line.trim()
+        if (!entry || entry.startsWith('#') || !entry.contains('=')) return
+        def split = entry.indexOf('=')
+        def value = entry.substring(split + 1).trim()
+        if (value.length() >= 2 && (value[0] == '"' || value[0] == "'") && value[-1] == value[0]) {
+            value = value.substring(1, value.length() - 1)
+        }
+        dotEnv[entry.substring(0, split).trim()] = value
+    }
+}
+def envValue = { String name, String fallback -> (dotEnv[name] ?: System.getenv(name) ?: fallback).toString() }
+def javaString = { String value -> '"' + value.replace('\\', '\\\\').replace('"', '\\"') + '"' }
+
 android {
     namespace 'sg.purpleline.scout'
     compileSdk 35
@@ -10,8 +28,16 @@ android {
         applicationId 'sg.purpleline.scout'
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName '1.0'
+        versionCode 2
+        versionName '2.0'
+
+        buildConfigField 'String', 'GEMINI_API_KEY', javaString(envValue('GEMINI_API_KEY', ''))
+        buildConfigField 'String', 'GEMINI_MODEL', javaString(envValue('GEMINI_MODEL', 'gemini-3.5-flash-lite'))
+        buildConfigField 'String', 'GEMINI_THINKING_LEVEL', javaString(envValue('GEMINI_THINKING_LEVEL', ''))
+    }
+
+    buildFeatures {
+        buildConfig true
     }
 
     compileOptions {
@@ -21,6 +47,11 @@ android {
 }
 
 dependencies {
-    implementation 'androidx.webkit:webkit:1.12.1'
+    // androidx.core and ML Kit pull in different Kotlin library versions. The BOM lines them up.
+    implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22')
+    implementation 'androidx.core:core:1.13.1'
     implementation 'com.google.mlkit:text-recognition:16.0.1'
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
 }
