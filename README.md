@@ -26,7 +26,7 @@ The key is built into the APK, so anyone who has the APK can extract it. This is
 ### Use
 
 1. Open Scout and tap **Turn on the Check pill**. Allow **Display over other apps**, then allow screen sharing and choose **Entire screen**.
-2. Save a family member's name and mobile number.
+2. Tap **Choose from contacts** to fill in one family member’s name and phone number. Pick their WhatsApp number and tap **Save**. You can also enter the details by hand.
 3. Open Shopee, Carousell or WhatsApp and tap **Check** on any screen. Drag the pill to move it.
 
 You can also try the three practice examples, choose a screenshot, or share a screenshot to Scout from another app. The pill checks the visible screen. Scroll to details farther down and tap Check again. On supported Android 12+ screens, use the phone's **Capture more** option and import the result. If the text is very small, crop to the relevant details or check separate screens.

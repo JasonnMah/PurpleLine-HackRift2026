@@ -6,6 +6,7 @@ import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.media.projection.MediaProjectionConfig;
 import android.media.projection.MediaProjectionManager;
@@ -14,6 +15,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.ContactsContract.CommonDataKinds.Phone;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.View;
@@ -36,6 +38,7 @@ public final class MainActivity extends Activity {
     private static final int PICK_SCREENSHOT = 1;
     private static final int SCREEN_CAPTURE = 2;
     private static final int NOTIFICATIONS = 3;
+    private static final int PICK_CONTACT = 4;
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -46,6 +49,8 @@ public final class MainActivity extends Activity {
     private ResultLayer results;
     private TextView pillStatus;
     private Button pillButton;
+    private EditText familyNameField;
+    private EditText familyPhoneField;
     private boolean waitingForOverlayPermission;
     private Bitmap lastShot;
     private int checkId;
@@ -116,20 +121,25 @@ public final class MainActivity extends Activity {
         LinearLayout family = section(page, "2. Who should check with you?");
         family.addView(Ui.text(this, "Scout can send a warning and the screenshot to this person on WhatsApp.",
                 18, Ui.MUTED, false), Ui.fullWidth(this, 4));
-        EditText name = field("Name, for example Mei Ling", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
-        name.setText(FamilyShare.name(this));
-        family.addView(name, Ui.fullWidth(this, 12));
-        EditText phone = field("Mobile number, for example 9123 4567", InputType.TYPE_CLASS_PHONE);
-        phone.setText(FamilyShare.phone(this));
-        family.addView(phone, Ui.fullWidth(this, 10));
+        Button contact = Ui.button(this, "Choose from contacts", false);
+        contact.setOnClickListener(view -> pickContact());
+        family.addView(contact, Ui.fullWidth(this, 12));
+
+        familyNameField = field("Name, for example Mei Ling",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        familyNameField.setText(FamilyShare.name(this));
+        family.addView(familyNameField, Ui.fullWidth(this, 12));
+        familyPhoneField = field("Mobile number, for example 9123 4567", InputType.TYPE_CLASS_PHONE);
+        familyPhoneField.setText(FamilyShare.phone(this));
+        family.addView(familyPhoneField, Ui.fullWidth(this, 10));
         Button save = Ui.button(this, "Save", false);
         save.setOnClickListener(view -> {
-            String number = phone.getText().toString();
+            String number = familyPhoneField.getText().toString();
             if (!number.trim().isEmpty() && FamilyMessage.whatsAppNumber(number).isEmpty()) {
                 Toast.makeText(this, "Check the mobile number. Use 8 digits, or add the country code.", Toast.LENGTH_LONG).show();
                 return;
             }
-            FamilyShare.save(this, name.getText().toString(), number);
+            FamilyShare.save(this, familyNameField.getText().toString(), number);
             Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show();
         });
         family.addView(save, Ui.fullWidth(this, 10));
@@ -256,6 +266,8 @@ public final class MainActivity extends Activity {
                     .putExtra(PillService.EXTRA_PROJECTION, data));
             Toast.makeText(this, "The Check pill is on.", Toast.LENGTH_SHORT).show();
             main.postDelayed(this::refreshPillStatus, 600);
+        } else if (request == PICK_CONTACT && result == RESULT_OK) {
+            fillFamilyContact(data == null ? null : data.getData());
         } else if (request == PICK_SCREENSHOT && result == RESULT_OK && data != null && data.getData() != null) {
             checkUri(data.getData());
         }
@@ -268,6 +280,38 @@ public final class MainActivity extends Activity {
                 ? intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class)
                 : intent.getParcelableExtra(Intent.EXTRA_STREAM);
         if (uri != null) checkUri(uri);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void pickContact() {
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_PICK).setType(Phone.CONTENT_TYPE), PICK_CONTACT);
+        } catch (ActivityNotFoundException | SecurityException error) {
+            Toast.makeText(this, "The contacts picker is unavailable. Enter the mobile number below.",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void fillFamilyContact(Uri uri) {
+        if (uri != null && "content".equals(uri.getScheme())) {
+            String[] columns = { Phone.DISPLAY_NAME, Phone.NUMBER };
+            try (Cursor contact = getContentResolver().query(uri, columns, null, null, null)) {
+                if (contact != null && contact.moveToFirst()) {
+                    String name = contact.getString(contact.getColumnIndexOrThrow(Phone.DISPLAY_NAME));
+                    String number = contact.getString(contact.getColumnIndexOrThrow(Phone.NUMBER));
+                    if (number != null && !number.trim().isEmpty()) {
+                        familyNameField.setText(name);
+                        familyPhoneField.setText(number.trim());
+                        Toast.makeText(this, "Contact selected. Tap Save to confirm.", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                }
+            } catch (IllegalArgumentException | SecurityException error) {
+                // Some pickers can return an entry the app can no longer access.
+            }
+        }
+        Toast.makeText(this, "Scout couldn't read that number. Choose another contact or enter it below.",
+                Toast.LENGTH_LONG).show();
     }
 
     @SuppressWarnings("deprecation")
