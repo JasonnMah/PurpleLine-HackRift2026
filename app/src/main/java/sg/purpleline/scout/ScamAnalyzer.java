@@ -30,6 +30,7 @@ final class ScamAnalyzer implements AutoCloseable {
 
     private final TextRecognizer recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
     private final GeminiClient gemini;
+    private final LastAiCheck lastAiCheck = new LastAiCheck();
 
     ScamAnalyzer(Context context) {
         GeminiClient client = null;
@@ -56,8 +57,17 @@ final class ScamAnalyzer implements AutoCloseable {
         String note = GeminiClient.Failure.NO_KEY.note;
         if (gemini != null && hasAiKey()) {
             try {
-                Verdict verdict = VerdictParser.parse(gemini.check(Images.jpeg(upload, 82)));
-                return verdict.withSource(Verdict.Source.AI, "", SystemClock.elapsedRealtime() - start);
+                byte[] payload = Images.jpeg(upload, 82);
+                byte[] fingerprint = LastAiCheck.fingerprint(payload);
+                Verdict previous = lastAiCheck.find(fingerprint, SystemClock.elapsedRealtime());
+                if (previous != null) {
+                    return previous.withSource(Verdict.Source.AI, "Reused the check for this same screen.",
+                            SystemClock.elapsedRealtime() - start);
+                }
+                Verdict verdict = VerdictParser.parse(gemini.check(payload));
+                long finished = SystemClock.elapsedRealtime();
+                lastAiCheck.remember(fingerprint, verdict, finished);
+                return verdict.withSource(Verdict.Source.AI, "", finished - start);
             } catch (GeminiClient.GeminiException error) {
                 Log.w(TAG, "Gemini check failed", error);
                 note = error.failure.note;

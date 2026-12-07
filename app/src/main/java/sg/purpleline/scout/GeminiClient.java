@@ -122,7 +122,7 @@ final class GeminiClient {
     }
 
     static Failure failureFor(int status, String response) {
-        if (status == 429) return Failure.RATE_LIMIT;
+        if (status == 429 || status == 503) return Failure.RATE_LIMIT;
         if (status == 401 || status == 403) return Failure.KEY_REJECTED;
         if (status == 400 && response != null && response.toLowerCase().contains("api key")) return Failure.KEY_REJECTED;
         return Failure.FAILED;

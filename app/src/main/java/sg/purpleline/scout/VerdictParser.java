@@ -7,12 +7,10 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 
 /** Turns Gemini's JSON answer into a Verdict, failing towards caution. */
 final class VerdictParser {
     static final int MAX_FLAGS = 4;
-    private static final Set<String> FLAG_TYPES = Set.of("off_platform", "price_anomaly", "seller_credibility", "other");
 
     private VerdictParser() {
     }
@@ -42,40 +40,115 @@ final class VerdictParser {
 
     static Verdict parse(String modelText) throws JSONException {
         JSONObject answer = new JSONObject(stripFences(modelText));
-        Verdict.Level level = level(string(answer, "verdict"));
+        String screen = string(answer, "screen_type");
+        if (!"listing".equals(screen) && !"seller_chat".equals(screen) && !"checkout".equals(screen)) {
+            return result(Verdict.Level.YELLOW, "Scout needs a clearer screen",
+                    "There was no readable shopping listing, checkout or seller chat to check.",
+                    "Open the item or seller chat and tap Check again.", List.of());
+        }
 
         List<Verdict.Flag> flags = new ArrayList<>();
-        JSONArray found = answer.optJSONArray("red_flags");
-        if (found != null) {
-            for (int i = 0; i < found.length() && flags.size() < MAX_FLAGS; i++) {
-                JSONObject flag = found.optJSONObject(i);
-                if (flag == null) continue;
-                String type = string(flag, "type").toLowerCase(Locale.ROOT);
-                String evidence = clip(string(flag, "evidence"), 160);
-                if (evidence.isEmpty()) continue;
-                flags.add(new Verdict.Flag(FLAG_TYPES.contains(type) ? type : "other", evidence));
+        add(flags, "off_platform_payment", fact(answer, "payment_request"));
+        add(flags, "off_platform_contact", fact(answer, "contact_request"));
+
+        String price = fact(answer, "price");
+        String seller = fact(answer, "seller_name");
+        String badge = fact(answer, "store_badge");
+        String productRating = fact(answer, "product_rating");
+        String sold = fact(answer, "quantity_sold");
+        Number sellerRating = number(answer, "seller_rating", 5);
+        Number sellerCount = number(answer, "seller_rating_count", Integer.MAX_VALUE);
+
+        if ("listing".equals(screen)) {
+            String reference = fact(answer, "price_reference");
+            if (!price.isEmpty() && !reference.isEmpty() && !price.equalsIgnoreCase(reference)) {
+                add(flags, "price_anomaly", "Listed at " + price + ". Comparable price shown: " + reference);
+            }
+            List<String> sellerConcerns = new ArrayList<>();
+            if (sellerRating != null && sellerRating.doubleValue() < 3) {
+                sellerConcerns.add("Shop rating " + sellerRating + " out of 5");
+            }
+            if (sellerCount != null && sellerCount.intValue() < 3) {
+                int count = sellerCount.intValue();
+                sellerConcerns.add(count + (count == 1 ? " shop rating" : " shop ratings"));
+            }
+            String recent = fact(answer, "seller_recent");
+            if (!recent.isEmpty()) sellerConcerns.add(recent);
+            add(flags, "seller_credibility", String.join(". ", sellerConcerns));
+        }
+
+        if (!flags.isEmpty()) {
+            Verdict.Flag first = flags.get(0);
+            switch (first.type) {
+                case "off_platform_payment":
+                    return result(Verdict.Level.RED, "The seller asks for a separate payment",
+                            "The seller wrote: “" + first.evidence + "”",
+                            "Don't send money to the seller. Use the marketplace checkout or leave the deal.", flags);
+                case "off_platform_contact":
+                    return result(Verdict.Level.RED, "The seller asks to move the conversation",
+                            "The seller wrote: “" + first.evidence + "”",
+                            "Keep the conversation in the marketplace. Don't follow the seller's link or number.", flags);
+                case "price_anomaly":
+                    boolean alsoSeller = flags.size() > 1;
+                    String reason = first.evidence + (alsoSeller ? ". " + flags.get(1).evidence : "");
+                    return result(alsoSeller ? Verdict.Level.RED : Verdict.Level.YELLOW,
+                            "This price needs a closer look", reason,
+                            "Check the price of the same model and option in another shop before you pay.", flags);
+                default:
+                    return result(Verdict.Level.YELLOW, "Check the shop's record",
+                            first.evidence,
+                            "Open the shop profile and read its recent reviews before you pay.", flags);
             }
         }
-        // A green verdict that lists warning signs contradicts itself, so show caution instead.
-        if (level == Verdict.Level.GREEN && !flags.isEmpty()) level = Verdict.Level.YELLOW;
 
-        String headline = clip(string(answer, "headline"), 120);
-        String reason = clip(string(answer, "reason"), 400);
-        String nextStep = clip(string(answer, "next_step"), 240);
-        return new Verdict(level,
-                headline.isEmpty() ? Verdict.defaultHeadline(level) : headline,
-                reason.isEmpty() ? "Scout couldn't explain this result." : reason,
-                nextStep.isEmpty() ? Verdict.defaultNextStep(level) : nextStep,
-                clip(string(answer, "family_message"), 600),
-                flags, Verdict.Source.AI, "", 0);
+        if ("listing".equals(screen)) {
+            if (price.isEmpty()) {
+                return result(Verdict.Level.YELLOW, "Show Scout the price",
+                        "The current item price wasn't visible.",
+                        "Scroll to the listing price and tap Check again.", flags);
+            }
+            if (seller.isEmpty() && badge.isEmpty() && sellerRating == null && sellerCount == null
+                    && productRating.isEmpty() && sold.isEmpty()) {
+                return result(Verdict.Level.YELLOW, "Show Scout the shop details",
+                        "The screen showed " + price + ", with no readable shop details, product rating or sales count.",
+                        "Scroll to the seller name, rating or quantity sold and tap Check again.", flags);
+            }
+            List<String> facts = new ArrayList<>();
+            if (!seller.isEmpty()) facts.add("Shop: " + seller);
+            if (!badge.isEmpty()) facts.add("Badge shown: " + badge);
+            if (sellerRating != null) facts.add("Shop rating: " + sellerRating + " out of 5");
+            if (sellerCount != null) facts.add("Shop ratings: " + sellerCount.intValue());
+            if (!productRating.isEmpty()) facts.add("Item rating: " + productRating);
+            if (!sold.isEmpty()) facts.add(sold);
+            facts.add("Price: " + price);
+            return result(Verdict.Level.GREEN, "No warning signs on this screen",
+                    String.join(". ", facts), Verdict.defaultNextStep(Verdict.Level.GREEN), flags);
+        }
+
+        return result(Verdict.Level.GREEN, "No warning signs on this screen",
+                "Scout saw no request to pay the seller directly or move the deal in this view.",
+                Verdict.defaultNextStep(Verdict.Level.GREEN), flags);
     }
 
-    private static Verdict.Level level(String value) {
-        switch (value.toLowerCase(Locale.ROOT)) {
-            case "green": return Verdict.Level.GREEN;
-            case "red": return Verdict.Level.RED;
-            default: return Verdict.Level.YELLOW;
-        }
+    private static Verdict result(Verdict.Level level, String headline, String reason, String next,
+                                  List<Verdict.Flag> flags) {
+        return new Verdict(level, headline, reason, next, "", flags, Verdict.Source.AI, "", 0);
+    }
+
+    private static void add(List<Verdict.Flag> flags, String type, String evidence) {
+        if (!evidence.isEmpty()) flags.add(new Verdict.Flag(type, evidence));
+    }
+
+    private static String fact(JSONObject answer, String key) {
+        return clip(string(answer, key), 160);
+    }
+
+    private static Number number(JSONObject answer, String key, double max) {
+        Object value = answer.opt(key);
+        if (!(value instanceof Number)) return null;
+        Number number = (Number) value;
+        double n = number.doubleValue();
+        return n >= 0 && n <= max && (!"seller_rating_count".equals(key) || n == number.intValue()) ? number : null;
     }
 
     private static String string(JSONObject object, String key) {

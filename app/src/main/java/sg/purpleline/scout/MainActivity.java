@@ -93,7 +93,7 @@ public final class MainActivity extends Activity {
         page.addView(Ui.text(this, "Scout", 34, Ui.PURPLE, true));
         page.addView(Ui.text(this, "Your scam check for online shopping", 21, Ui.INK, true), Ui.fullWidth(this, 2));
         page.addView(Ui.text(this, "Not sure about a listing, a checkout page or a seller's message? "
-                + "Tap the purple Check pill. Scout tells you what looks wrong and what to do.", 19, Ui.MUTED, false),
+                + "Tap the purple Check pill to check what’s visible. Scroll to check details farther down.", 19, Ui.MUTED, false),
                 Ui.fullWidth(this, 10));
 
         LinearLayout pillCard = section(page, "1. Turn on the Check pill");

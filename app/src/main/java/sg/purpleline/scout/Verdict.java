@@ -21,9 +21,11 @@ public final class Verdict {
 
         public String label() {
             switch (type) {
+                case "off_platform_payment": return "Payment outside the marketplace";
+                case "off_platform_contact": return "Move the conversation outside the marketplace";
                 case "off_platform": return "Asks you to pay or chat outside the app";
                 case "price_anomaly": return "Price looks too good to be true";
-                case "seller_credibility": return "Seller is new or unproven";
+                case "seller_credibility": return "Shop record needs a closer look";
                 default: return "Other warning sign";
             }
         }

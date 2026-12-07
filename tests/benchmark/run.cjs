@@ -93,9 +93,28 @@ async function check(item, key, model, thinkingLevel) {
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(`HTTP ${response.status} ${body.error?.message || ''}`.trim());
     const answer = JSON.parse(modelText(body).trim().replace(/^```(?:json)?\s*|\s*```$/g, ''));
-    let verdict = ['green', 'yellow', 'red'].includes(answer.verdict) ? answer.verdict : 'yellow';
-    if (verdict === 'green' && Array.isArray(answer.red_flags) && answer.red_flags.length) verdict = 'yellow';
-    return { verdict, headline: answer.headline || '', latencyMs };
+    return { verdict: verdictFor(answer), latencyMs };
+}
+
+// Match the app's VerdictParser policy for the same structured evidence.
+function verdictFor(answer) {
+    const { screen_type: screen } = answer;
+    const text = key => typeof answer[key] === 'string' ? answer[key].trim() : '';
+    const rating = answer.seller_rating;
+    const count = answer.seller_rating_count;
+    const hasRating = Number.isFinite(rating) && rating >= 0 && rating <= 5;
+    const hasCount = Number.isInteger(count) && count >= 0 && count <= 2147483647;
+    if (!['listing', 'seller_chat', 'checkout'].includes(screen)) return 'yellow';
+    if (text('payment_request') || text('contact_request')) return 'red';
+    if (screen !== 'listing') return 'green';
+    const price = text('price');
+    const reference = text('price_reference');
+    const priceFlag = price && reference && price.toLowerCase() !== reference.toLowerCase();
+    const sellerFlag = (hasRating && rating < 3) || (hasCount && count < 3) || text('seller_recent');
+    if (priceFlag && sellerFlag) return 'red';
+    if (priceFlag || sellerFlag || !price) return 'yellow';
+    return hasRating || hasCount || ['seller_name', 'store_badge', 'product_rating', 'quantity_sold'].some(text)
+        ? 'green' : 'yellow';
 }
 
 function percentile(values, p) {

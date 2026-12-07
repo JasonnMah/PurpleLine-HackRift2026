@@ -62,7 +62,7 @@ final class LocalCheck {
         if (!flags.isEmpty()) {
             return new Verdict(Verdict.Level.RED,
                     "The seller wants you to pay or chat outside the app",
-                    "Paying or chatting outside the shopping app takes away your buyer protection. Scammers often ask for this.",
+                    "Scout read: “" + flags.get(0).evidence + "”",
                     "Don't pay. Stay in the app and use its checkout, or leave this seller.",
                     "", flags, Verdict.Source.BASIC, "", 0);
         }

@@ -11,10 +11,7 @@ Scout is a scam check for older and first-time online shoppers in Singapore. A p
 
 On yellow and red, **Ask family to check** opens WhatsApp with the warning and the screenshot, ready to send to a saved family member.
 
-Scout checks for three kinds of warning sign:
-- Requests to pay or chat outside the app (PayNow or bank transfer to a person, deposits, WhatsApp or Telegram, phone numbers, outside links).
-- Prices that look too good to be true, or pressure to pay quickly.
-- New or unproven sellers.
+Scout checks for direct requests to pay or move the deal outside the marketplace first. For a listing, it looks for the shop name and badge, shop rating and review count, item rating, quantity sold and price. A different retailer name or missing badge does not raise a warning by itself. Price warnings need a comparable price visible on the screen.
 
 The AI check uses Google Gemini. If Gemini can't be reached, Scout reads the screen's text on the phone and does a basic check for requests to pay or chat outside the app. The basic check never shows green. Scout looks for warning signs only. It can't confirm that a seller or product is genuine.
 
@@ -32,9 +29,9 @@ The key is built into the APK, so anyone who has the APK can extract it. This is
 2. Save a family member's name and mobile number.
 3. Open Shopee, Carousell or WhatsApp and tap **Check** on any screen. Drag the pill to move it.
 
-You can also try the three practice examples, choose a screenshot, or share a screenshot to Scout from another app.
+You can also try the three practice examples, choose a screenshot, or share a screenshot to Scout from another app. The pill checks the visible screen. Scroll to details farther down and tap Check again. On supported Android 12+ screens, use the phone's **Capture more** option and import the result. If the text is very small, crop to the relevant details or check separate screens.
 
-When the shopper taps Check, Scout sends that one screenshot to Gemini, with `store: false`. Don't tap it on screens that show card numbers, passwords or one-time passwords (OTPs). Some banking and payment apps block screen capture. Scout then says it can't see the screen.
+Scout sends one screenshot per new AI check with `store: false`. An exact repeat within 30 seconds reuses the last successful AI result in memory. Don't tap it on screens that show card numbers, passwords or one-time passwords (OTPs). Some banking and payment apps block screen capture. Scout then says it can't see the screen.
 
 ### Test
 
@@ -44,4 +41,4 @@ When the shopper taps Check, Scout sends that one screenshot to Gemini, with `st
 
 ### Change the AI check
 
-The prompt, the warning-sign rules and the JSON schema are in `app/src/main/assets/scam_check.json`. The app and the benchmark both read this file. Set `GEMINI_MODEL` and `GEMINI_THINKING_LEVEL` in `.env` to try other models. The default is `gemini-3.5-flash-lite`, which is the fastest. `gemini-4-hydrogen` with `GEMINI_THINKING_LEVEL=low` is more careful but slower.
+The prompt and extraction schema are in `app/src/main/assets/scam_check.json`. The app and benchmark both read this file. The app uses `VerdictParser.java` to rank the evidence and compose the verdict, next step, and read-aloud reason. Set `GEMINI_MODEL` and `GEMINI_THINKING_LEVEL` in `.env` to try other models. The default is `gemini-3.5-flash-lite`, which is the fastest. `gemini-4-hydrogen` with `GEMINI_THINKING_LEVEL=low` is more careful but slower.

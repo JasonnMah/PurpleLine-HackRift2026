@@ -59,15 +59,17 @@ final class VerdictPanel {
         card.addView(Ui.text(context, verdict.headline, 26, Ui.INK, true), Ui.fullWidth(context, 16));
         card.addView(Ui.text(context, verdict.reason, 20, Ui.INK, false), Ui.fullWidth(context, 8));
 
-        if (!verdict.flags.isEmpty()) {
-            card.addView(Ui.text(context, "Warning signs", 19, Ui.INK, true), Ui.fullWidth(context, 16));
+        boolean hasMoreEvidence = verdict.flags.stream().anyMatch(flag -> !verdict.reason.contains(flag.evidence));
+        if (hasMoreEvidence) {
+            card.addView(Ui.text(context, "Other warning signs", 19, Ui.INK, true), Ui.fullWidth(context, 16));
             for (Verdict.Flag flag : verdict.flags) {
+                if (verdict.reason.contains(flag.evidence)) continue;
                 LinearLayout row = new LinearLayout(context);
                 row.setOrientation(LinearLayout.VERTICAL);
                 row.setBackground(Ui.outlined(context, Ui.SURFACE, Ui.LINE, 12));
                 row.setPadding(pad, pad * 3 / 4, pad, pad * 3 / 4);
                 row.addView(Ui.text(context, "•  " + flag.label(), 18, strong, true));
-                row.addView(Ui.text(context, "“" + flag.evidence + "”", 18, Ui.MUTED, false), Ui.fullWidth(context, 4));
+                row.addView(Ui.text(context, flag.type.startsWith("off_platform") ? "“" + flag.evidence + "”" : flag.evidence, 18, Ui.MUTED, false), Ui.fullWidth(context, 4));
                 card.addView(row, Ui.fullWidth(context, 8));
             }
         }
