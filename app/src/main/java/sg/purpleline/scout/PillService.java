@@ -38,12 +38,13 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Keeps the floating Check pill on screen over other apps. A tap hides the pill, takes one frame
- * from the screen capture, checks it and shows the verdict over the current app.
+ * Keeps the floating Check pill on screen over other apps and captures the evidence for a check.
  */
 public final class PillService extends Service {
     static final String ACTION_START = "sg.purpleline.scout.START_PILL";
@@ -56,6 +57,10 @@ public final class PillService extends Service {
     private static final int NOTIFICATION_ID = 7;
     private static final int CAPTURE_EDGE = 1600;
     private static final long HIDE_SETTLE_MS = 300;
+    private static final long SCROLL_SETTLE_MS = 650;
+    private static final long SCROLL_RETRY_MS = 150;
+    private static final int MAX_SCROLL_RETRIES = 4;
+    private static final int MAX_CHECK_SCREENS = 3;
 
     static volatile boolean running;
 
@@ -286,33 +291,84 @@ public final class PillService extends Service {
         busy = true;
         speaker.stop();
         pill.setVisibility(View.INVISIBLE);
+        int id = ++checkId;
         long hiddenAt = SystemClock.uptimeMillis();
-        main.postDelayed(() -> grabFrame(hiddenAt, 0), HIDE_SETTLE_MS);
+        main.postDelayed(() -> grabFrame(id, hiddenAt, 0), HIDE_SETTLE_MS);
     }
 
-    private void grabFrame(long hiddenAt, int attempt) {
-        Bitmap shot = null;
-        synchronized (frameLock) {
-            // Use a frame drawn after the pill was hidden, so the pill isn't in the picture.
-            if (latestFrame != null && (latestFrameAt >= hiddenAt || attempt >= 4)) shot = toBitmap(latestFrame);
-        }
+    private void grabFrame(int id, long hiddenAt, int attempt) {
+        if (id != checkId) return;
+        // Use a frame drawn after the pill was hidden, so the pill isn't in the picture.
+        Bitmap shot = frameSince(hiddenAt);
+        boolean fresh = shot != null;
         if (shot == null && attempt < 4) {
-            main.postDelayed(() -> grabFrame(hiddenAt, attempt + 1), 150);
+            main.postDelayed(() -> grabFrame(id, hiddenAt, attempt + 1), 150);
             return;
         }
+        if (shot == null) shot = frameSince(0);
         if (shot == null) {
             showVerdict(null, Verdict.cannotCheck("Scout couldn't see the screen",
                     "Scout didn't get a picture of the screen. Turn the pill off and on again in Scout."));
             return;
         }
-        Bitmap screen = shot;
-        int id = ++checkId;
-        showSheet(VerdictPanel.loading(this, "Checking this screen…", this::closeSheet));
+        List<Bitmap> screens = new ArrayList<>(MAX_CHECK_SCREENS);
+        screens.add(shot);
+        ShopeeScrollService scroll = ShopeeScrollService.active();
+        int window = fresh && scroll != null && ScamAnalyzer.hasAiKey() && !Images.looksBlank(shot)
+                ? scroll.listingWindow() : ShopeeScrollService.NO_WINDOW;
+        if (window == ShopeeScrollService.NO_WINDOW) analyzeFrames(id, screens);
+        else captureNextScreen(id, screens, scroll, window);
+    }
+
+    private Bitmap frameSince(long earliest) {
+        synchronized (frameLock) {
+            return latestFrame != null && latestFrameAt >= earliest ? toBitmap(latestFrame) : null;
+        }
+    }
+
+    private void captureNextScreen(int id, List<Bitmap> screens, ShopeeScrollService scroll, int window) {
+        long start = SystemClock.uptimeMillis();
+        if (screens.size() == MAX_CHECK_SCREENS || !scroll.scrollDown(window)) {
+            analyzeFrames(id, screens);
+            return;
+        }
+        main.postDelayed(() -> grabScrolledFrame(id, screens, scroll, window, start, 0), SCROLL_SETTLE_MS);
+    }
+
+    private void grabScrolledFrame(int id, List<Bitmap> screens, ShopeeScrollService scroll, int window,
+                                   long start, int attempt) {
+        if (id != checkId) return;
+        if (!scroll.isCurrentWindow(window)) {
+            analyzeFrames(id, screens);
+            return;
+        }
+        Bitmap next = scroll.sawScroll(window, start) ? frameSince(start) : null;
+        if (next != null && !Images.looksBlank(next) && !next.sameAs(screens.get(screens.size() - 1))) {
+            screens.add(next);
+            captureNextScreen(id, screens, scroll, window);
+            return;
+        }
+        if (next != null) next.recycle();
+        if (attempt < MAX_SCROLL_RETRIES) {
+            main.postDelayed(() -> grabScrolledFrame(id, screens, scroll, window, start, attempt + 1), SCROLL_RETRY_MS);
+        } else {
+            analyzeFrames(id, screens);
+        }
+    }
+
+    private void analyzeFrames(int id, List<Bitmap> screens) {
+        Bitmap first = screens.get(0);
+        String loading = screens.size() == 1 ? "Checking this screen…" : "Checking " + screens.size() + " views of this listing…";
+        showSheet(VerdictPanel.loading(this, loading, this::closeSheet));
         worker.execute(() -> {
-            Verdict verdict = analyzer.analyze(screen);
-            main.post(() -> {
-                if (id == checkId && sheetShown) showVerdict(screen, verdict);
-            });
+            try {
+                Verdict verdict = analyzer.analyze(screens);
+                main.post(() -> {
+                    if (id == checkId && sheetShown) showVerdict(first, verdict);
+                });
+            } finally {
+                for (int i = 1; i < screens.size(); i++) screens.get(i).recycle();
+            }
         });
     }
 

@@ -12,9 +12,11 @@ import java.net.HttpURLConnection;
 import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
 
-/** Sends one screenshot to the Gemini Interactions API and returns the model's JSON text. */
+/** Sends the screens for one check to Gemini and returns the model's JSON text. */
 final class GeminiClient {
     static final String ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions";
     static final String API_REVISION = "2026-05-20";
@@ -57,11 +59,14 @@ final class GeminiClient {
         this.spec = new JSONObject(specJson);
     }
 
-    static JSONObject requestBody(JSONObject spec, String model, String thinkingLevel, String base64Jpeg)
+    static JSONObject requestBody(JSONObject spec, String model, String thinkingLevel, List<String> images)
             throws JSONException {
-        JSONArray input = new JSONArray()
-                .put(new JSONObject().put("type", "text").put("text", spec.getString("user_prompt")))
-                .put(new JSONObject().put("type", "image").put("mime_type", "image/jpeg").put("data", base64Jpeg));
+        String prompt = spec.getString("user_prompt");
+        if (images.size() > 1) prompt += "\n\n" + spec.getString("multiple_images_prompt");
+        JSONArray input = new JSONArray().put(new JSONObject().put("type", "text").put("text", prompt));
+        for (String image : images) {
+            input.put(new JSONObject().put("type", "image").put("mime_type", "image/jpeg").put("data", image));
+        }
         JSONObject body = new JSONObject()
                 .put("model", model)
                 .put("system_instruction", spec.getString("system_instruction"))
@@ -79,11 +84,14 @@ final class GeminiClient {
     }
 
     /** Blocking network call. Returns the model's JSON text. */
-    String check(byte[] jpeg) throws GeminiException {
+    String check(List<byte[]> screens) throws GeminiException {
         if (apiKey.isEmpty()) throw new GeminiException(Failure.NO_KEY, "GEMINI_API_KEY is empty");
         byte[] body;
         try {
-            body = requestBody(spec, model, thinkingLevel, Base64.getEncoder().encodeToString(jpeg))
+            List<String> images = new ArrayList<>(screens.size());
+            Base64.Encoder encoder = Base64.getEncoder();
+            for (byte[] screen : screens) images.add(encoder.encodeToString(screen));
+            body = requestBody(spec, model, thinkingLevel, images)
                     .toString().getBytes(StandardCharsets.UTF_8);
         } catch (JSONException error) {
             throw new GeminiException(Failure.FAILED, "Bad prompt file: " + error.getMessage());

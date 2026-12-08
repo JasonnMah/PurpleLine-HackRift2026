@@ -12,6 +12,7 @@ import org.junit.Test;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
+import java.util.List;
 
 public class VerdictParserTest {
     private static final String RED = "{\"screen_type\":\"seller_chat\","
@@ -107,14 +108,27 @@ public class VerdictParserTest {
     @Test
     public void requestUsesThePromptFileAndAsksForJson() throws Exception {
         String spec = new String(Files.readAllBytes(Paths.get("src/main/assets/scam_check.json")), StandardCharsets.UTF_8);
-        JSONObject body = GeminiClient.requestBody(new JSONObject(spec), "gemini-3.5-flash-lite", "", "AAAA");
+        JSONObject body = GeminiClient.requestBody(new JSONObject(spec), "gemini-3.5-flash-lite", "", List.of("AAAA"));
         assertEquals("gemini-3.5-flash-lite", body.getString("model"));
         assertEquals("application/json", body.getJSONObject("response_format").getString("mime_type"));
         assertEquals("image", body.getJSONArray("input").getJSONObject(1).getString("type"));
         assertFalse(body.getBoolean("store"));
         assertFalse(body.has("generation_config"));
-        JSONObject withThinking = GeminiClient.requestBody(new JSONObject(spec), "gemini-4-hydrogen", "low", "AAAA");
+        JSONObject withThinking = GeminiClient.requestBody(new JSONObject(spec), "gemini-4-hydrogen", "low", List.of("AAAA"));
         assertEquals("low", withThinking.getJSONObject("generation_config").getString("thinking_level"));
+    }
+
+    @Test
+    public void scrollingCheckSendsOrderedImagesAsOneRequest() throws Exception {
+        String spec = new String(Files.readAllBytes(Paths.get("src/main/assets/scam_check.json")), StandardCharsets.UTF_8);
+        JSONObject body = GeminiClient.requestBody(new JSONObject(spec), "gemini-3.5-flash-lite", "",
+                List.of("AAAA", "BBBB", "CCCC"));
+        assertEquals(4, body.getJSONArray("input").length());
+        assertTrue(body.getJSONArray("input").getJSONObject(0).getString("text").contains("same listing and option"));
+        assertEquals("AAAA", body.getJSONArray("input").getJSONObject(1).getString("data"));
+        assertEquals("BBBB", body.getJSONArray("input").getJSONObject(2).getString("data"));
+        assertEquals("CCCC", body.getJSONArray("input").getJSONObject(3).getString("data"));
+        assertFalse(body.getBoolean("store"));
     }
 
     @Test

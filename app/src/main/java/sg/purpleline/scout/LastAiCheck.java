@@ -3,8 +3,9 @@ package sg.purpleline.scout;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.List;
 
-/** Reuses only the last successful AI result for an identical image, in memory. */
+/** Reuses the last successful AI result for an identical sequence of images, in memory. */
 final class LastAiCheck {
     private static final long MAX_AGE_MS = 30_000;
 
@@ -22,9 +23,12 @@ final class LastAiCheck {
         checkedAt = now;
     }
 
-    static byte[] fingerprint(byte[] jpeg) {
+    static byte[] fingerprint(List<byte[]> screens) {
         try {
-            return MessageDigest.getInstance("SHA-256").digest(jpeg);
+            MessageDigest screenDigest = MessageDigest.getInstance("SHA-256");
+            MessageDigest checkDigest = MessageDigest.getInstance("SHA-256");
+            for (byte[] screen : screens) checkDigest.update(screenDigest.digest(screen));
+            return checkDigest.digest();
         } catch (NoSuchAlgorithmException error) {
             throw new IllegalStateException("SHA-256 is unavailable", error);
         }
