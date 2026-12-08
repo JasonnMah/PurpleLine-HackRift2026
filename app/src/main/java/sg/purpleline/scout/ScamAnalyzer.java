@@ -18,12 +18,13 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Checks one screenshot. Gemini gives the full check. If Gemini can't be reached, Scout reads the
- * text on the phone and runs the basic off-app payment check instead. Call {@link #analyze} off the
- * main thread.
+ * Checks one or more views together. If Gemini can't be reached, Scout runs the on-device
+ * text check on the first view. Call analyze off the main thread.
  */
 final class ScamAnalyzer implements AutoCloseable {
     private static final String TAG = "ScoutAnalyzer";
@@ -48,7 +49,12 @@ final class ScamAnalyzer implements AutoCloseable {
     }
 
     Verdict analyze(Bitmap screen) {
+        return analyze(List.of(screen));
+    }
+
+    Verdict analyze(List<Bitmap> screens) {
         long start = SystemClock.elapsedRealtime();
+        Bitmap screen = screens.get(0);
         if (Images.looksBlank(screen)) {
             return Verdict.cannotCheck("Scout can't see this screen",
                     "This app hides its screen from other apps, so Scout can't check it.");
@@ -57,17 +63,23 @@ final class ScamAnalyzer implements AutoCloseable {
         String note = GeminiClient.Failure.NO_KEY.note;
         if (gemini != null && hasAiKey()) {
             try {
-                byte[] payload = Images.jpeg(upload, 82);
+                List<byte[]> payload = new ArrayList<>(screens.size());
+                payload.add(Images.jpeg(upload, 82));
+                for (int i = 1; i < screens.size(); i++) {
+                    payload.add(Images.jpeg(Images.fit(screens.get(i), Images.UPLOAD_EDGE), 82));
+                }
                 byte[] fingerprint = LastAiCheck.fingerprint(payload);
+                String coverage = screens.size() > 1 ? "Scout checked " + screens.size() + " views of this listing." : "";
                 Verdict previous = lastAiCheck.find(fingerprint, SystemClock.elapsedRealtime());
                 if (previous != null) {
-                    return previous.withSource(Verdict.Source.AI, "Reused the check for this same screen.",
+                    return previous.withSource(Verdict.Source.AI,
+                            coverage.isEmpty() ? "Reused the check for this same screen." : coverage + " Reused the same check.",
                             SystemClock.elapsedRealtime() - start);
                 }
                 Verdict verdict = VerdictParser.parse(gemini.check(payload));
                 long finished = SystemClock.elapsedRealtime();
                 lastAiCheck.remember(fingerprint, verdict, finished);
-                return verdict.withSource(Verdict.Source.AI, "", finished - start);
+                return verdict.withSource(Verdict.Source.AI, coverage, finished - start);
             } catch (GeminiClient.GeminiException error) {
                 Log.w(TAG, "Gemini check failed", error);
                 note = error.failure.note;
@@ -78,6 +90,7 @@ final class ScamAnalyzer implements AutoCloseable {
         } else if (gemini == null) {
             note = GeminiClient.Failure.FAILED.note;
         }
+        if (screens.size() > 1) note += " The basic check used the first view.";
         try {
             Text read = Tasks.await(recognizer.process(InputImage.fromBitmap(upload, 0)), 10, TimeUnit.SECONDS);
             Verdict basic = LocalCheck.check(paragraphs(read));

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="scout_shopee_scroll_service">Scout Shopee scrolling</string>
+    <string name="scout_shopee_scroll_description">When you tap Check on a supported Shopee Singapore listing, Scout looks for listing controls and scrolls up to two screens for the current scam check. Scout sends the captured screenshots to Gemini when the AI check is enabled.</string>
+</resources>

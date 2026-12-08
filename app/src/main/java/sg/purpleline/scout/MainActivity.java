@@ -34,7 +34,6 @@ import java.util.concurrent.Executors;
 
 /** Setup screen: turn the pill on, save a family contact, and check screenshots or practice examples. */
 public final class MainActivity extends Activity {
-    private static final String SHOPEE = "com.shopee.sg";
     private static final int PICK_SCREENSHOT = 1;
     private static final int SCREEN_CAPTURE = 2;
     private static final int NOTIFICATIONS = 3;
@@ -49,6 +48,7 @@ public final class MainActivity extends Activity {
     private ResultLayer results;
     private TextView pillStatus;
     private Button pillButton;
+    private Button scrollButton;
     private EditText familyNameField;
     private EditText familyPhoneField;
     private boolean waitingForOverlayPermission;
@@ -117,6 +117,9 @@ public final class MainActivity extends Activity {
         Button shopee = Ui.button(this, "Open Shopee", false);
         shopee.setOnClickListener(view -> openShopee());
         pillCard.addView(shopee, Ui.fullWidth(this, 10));
+        scrollButton = Ui.button(this, "Set up Shopee scrolling", false);
+        scrollButton.setOnClickListener(view -> openScrollingSettings());
+        pillCard.addView(scrollButton, Ui.fullWidth(this, 10));
 
         LinearLayout family = section(page, "2. Who should check with you?");
         family.addView(Ui.text(this, "Scout can send a warning and the screenshot to this person on WhatsApp.",
@@ -195,12 +198,34 @@ public final class MainActivity extends Activity {
     }
 
     private void refreshPillStatus() {
+        if (scrollButton != null) {
+            scrollButton.setText(ShopeeScrollService.active() == null
+                    ? "Set up Shopee scrolling" : "Manage Shopee scrolling");
+        }
         if (isDestroyed()) return;
         boolean on = PillService.running;
         pillStatus.setText(on
                 ? "The pill is on. Open the message or listing, then tap Check."
                 : "The pill is off. Turn it on, then open Shopee, Carousell or WhatsApp.");
         pillButton.setText(on ? "Turn off the Check pill" : "Turn on the Check pill");
+    }
+
+    private void openScrollingSettings() {
+        new AlertDialog.Builder(this)
+                .setTitle("Scroll during Shopee checks")
+                .setMessage("If you enable Scout Shopee scrolling in Android settings, Scout will look for "
+                        + "listing controls in Shopee Singapore when you tap Check. It can scroll down twice "
+                        + "and send up to three screenshots to Gemini for the check. The listing may stay scrolled. "
+                        + "You can turn this off anytime in Android settings.")
+                .setPositiveButton("Open settings", (dialog, button) -> {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                    } catch (ActivityNotFoundException error) {
+                        Toast.makeText(this, "Accessibility settings are unavailable on this device.", Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     // Turning the pill on takes three Android permissions, asked one at a time.
@@ -229,7 +254,7 @@ public final class MainActivity extends Activity {
         }
         new AlertDialog.Builder(this)
                 .setTitle("Let Scout see your screen")
-                .setMessage("Scout only takes a picture of the screen when you tap Check. "
+                .setMessage("Scout captures the screen only when you tap Check. Shopee scrolling can capture up to three views. "
                         + "If Android asks, choose \"Entire screen\", then tap Start.")
                 .setPositiveButton("Continue", (dialog, which) -> requestScreenCapture())
                 .setNegativeButton("Not now", null)
@@ -397,7 +422,7 @@ public final class MainActivity extends Activity {
     }
 
     private void openShopee() {
-        Intent launch = getPackageManager().getLaunchIntentForPackage(SHOPEE);
+        Intent launch = getPackageManager().getLaunchIntentForPackage(ShopeeScrollService.SHOPEE);
         if (launch == null) {
             Toast.makeText(this, "Shopee isn't on this phone. You can still use the practice examples.", Toast.LENGTH_LONG).show();
             return;

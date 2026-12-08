@@ -10,6 +10,8 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import org.junit.Test;
 
+import java.util.List;
+
 public class ListingAssessmentTest {
     private static JSONObject retailerListing() throws JSONException {
         return new JSONObject()
@@ -133,12 +135,16 @@ public class ListingAssessmentTest {
     @Test
     public void repeatCheckUsesOnlyIdenticalImagesAndExpires() throws Exception {
         LastAiCheck cache = new LastAiCheck();
-        byte[] original = LastAiCheck.fingerprint(new byte[]{1, 2, 3});
+        byte[] first = {1, 2, 3};
+        byte[] second = {4, 5};
+        byte[] original = LastAiCheck.fingerprint(List.of(first, second));
         Verdict result = VerdictParser.parse(retailerListing().toString());
         assertNull(cache.find(original, 1_000));
         cache.remember(original, result, 1_000);
-        assertEquals(result, cache.find(LastAiCheck.fingerprint(new byte[]{1, 2, 3}), 1_001));
-        assertNull(cache.find(LastAiCheck.fingerprint(new byte[]{1, 2, 4}), 1_002));
+        assertEquals(result, cache.find(LastAiCheck.fingerprint(List.of(new byte[]{1, 2, 3}, new byte[]{4, 5})), 1_001));
+        assertNull(cache.find(LastAiCheck.fingerprint(List.of(first)), 1_002));
+        assertNull(cache.find(LastAiCheck.fingerprint(List.of(second, first)), 1_002));
+        assertNull(cache.find(LastAiCheck.fingerprint(List.of(first, new byte[]{4, 6})), 1_002));
         assertNull(cache.find(original, 31_000));
     }
 

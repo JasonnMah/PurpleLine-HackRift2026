@@ -76,7 +76,15 @@ The key is built into the APK, so anyone who has the APK can extract it. This is
 
 You can also try the three practice examples, choose a screenshot, or share a screenshot to Scout from another app. The pill checks the visible screen. Scroll to details farther down and tap Check again. On supported Android 12+ screens, use the phone's **Capture more** option and import the result. If the text is very small, crop to the relevant details or check separate screens.
 
-Scout sends one screenshot per new AI check with `store: false`. An exact repeat within 30 seconds reuses the last successful AI result in memory. Don't tap it on screens that show card numbers, passwords or one-time passwords (OTPs). Some banking and payment apps block screen capture. Scout then says it can't see the screen.
+### Optional Shopee scrolling
+
+In Scout, tap **Set up Shopee scrolling**, read the disclosure, and enable **Scout Shopee scrolling** in Android's Accessibility settings. With Gemini enabled, one Check tap on a supported Shopee Singapore listing captures the current view and up to two additional views below it. Scout sends the views in order as separate images in one request. The listing may stay scrolled after the check.
+
+Scout starts scrolling when it recognises the add-to-cart and purchase controls and finds a large scrollable area. This includes **Buy with Voucher** and listings that show the cart control as an icon. Scout waits briefly for slower scrolls to render a fresh view. If the controls are missing, the window changes or scrolling stops, Scout uses the views it already captured. WhatsApp, other apps and manually imported screenshots use the single-image check. If Gemini fails, the basic offline check uses the first view. A family share attaches the first view.
+
+All 35 unit tests passed. In a live Gemini test with synthetic images, Scout combined the item and price from the first view with shop details from the second. Automatic scroll and capture still needs testing on a live Shopee listing. The test emulator did not consistently deliver fresh projection frames after a Check tap.
+
+Scout sends each new AI check with `store: false`. An exact repeat within 30 seconds reuses the last successful AI result in memory. Don't tap Check on screens that show card numbers, passwords or one-time passwords (OTPs). Some banking and payment apps block screen capture. Scout then says it can't see the screen.
 
 ### Test
 
