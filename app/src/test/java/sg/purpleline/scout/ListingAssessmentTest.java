@@ -14,6 +14,9 @@ public class ListingAssessmentTest {
     private static JSONObject retailerListing() throws JSONException {
         return new JSONObject()
                 .put("screen_type", "listing")
+                .put("listing_kind", "product")
+                .put("listed_item", "JBL Flip 7 speaker")
+                .put("item_evidence", "JBL Flip 7 Portable Bluetooth Speaker")
                 .put("seller_name", "Gain City")
                 .put("store_badge", "Shopee Mall")
                 .put("product_rating", "4.9 stars")
@@ -34,6 +37,7 @@ public class ListingAssessmentTest {
         assertTrue(verdict.flags.isEmpty());
         assertTrue(verdict.reason.contains("Gain City"));
         assertTrue(verdict.reason.contains("1.2k sold"));
+        assertTrue(verdict.item.canConfirm());
     }
 
     @Test
@@ -58,7 +62,7 @@ public class ListingAssessmentTest {
                 .put("price", "S$129").toString());
         assertEquals(Verdict.Level.YELLOW, verdict.level);
         assertFalse(verdict.reason.contains("unproven"));
-        assertTrue(verdict.nextStep.contains("Scroll"));
+        assertTrue(verdict.nextStep.contains("full listing title"));
     }
 
     @Test
@@ -90,5 +94,55 @@ public class ListingAssessmentTest {
         assertEquals(result, cache.find(LastAiCheck.fingerprint(new byte[]{1, 2, 3}), 1_001));
         assertNull(cache.find(LastAiCheck.fingerprint(new byte[]{1, 2, 4}), 1_002));
         assertNull(cache.find(original, 31_000));
+    }
+
+    @Test
+    public void identifiesACoverAndItsSelectedOptionWithLimitedShopEvidence() throws Exception {
+        JSONObject answer = retailerListing();
+        answer.remove("store_badge");
+        answer.put("listing_kind", "accessory")
+                .put("listed_item", "Protective cover for JBL Flip 7")
+                .put("selected_option", "Black")
+                .put("item_evidence", "Silicone cover for JBL Flip 7")
+                .put("price", "S$9.90");
+        Verdict verdict = VerdictParser.parse(answer.toString());
+
+        assertEquals(Verdict.Level.YELLOW, verdict.level);
+        assertEquals(50, verdict.trustScore.percent);
+        assertEquals("Limited shop evidence", verdict.headline);
+        assertTrue(verdict.reason.contains("shop rating and rating count"));
+        assertTrue(verdict.item.accessory);
+        assertTrue(verdict.item.canConfirm());
+        assertEquals("Protective cover for JBL Flip 7", verdict.item.title());
+        assertEquals("Black", verdict.item.option);
+        assertTrue(verdict.spokenText().contains("This is an accessory"));
+        assertEquals(verdict.item, verdict.withSource(Verdict.Source.AI, "Reused", 25).item);
+    }
+
+    @Test
+    public void mixedOptionsNeedAnExplicitSelectionBeforeConfirmation() throws Exception {
+        JSONObject answer = retailerListing().put("listing_kind", "option_unclear")
+                .put("listed_item", "JBL Flip 7").put("selected_option", "Black case");
+        Verdict verdict = VerdictParser.parse(answer.toString());
+        assertEquals(Verdict.Level.YELLOW, verdict.level);
+        assertEquals(70, verdict.trustScore.percent);
+        assertFalse(verdict.item.canConfirm());
+        assertEquals("Selected option unclear", verdict.item.title());
+        assertTrue(verdict.nextStep.contains("select the one you want"));
+
+        answer.put("listing_kind", "accessory").put("item_evidence", "");
+        Verdict ungrounded = VerdictParser.parse(answer.toString());
+        assertFalse(ungrounded.item.canConfirm());
+        assertEquals("Item unclear", ungrounded.item.title());
+    }
+
+    @Test
+    public void identifyingAnItemKeepsPaymentWarningsFirst() throws Exception {
+        JSONObject answer = retailerListing().put("payment_request", "PayNow me directly");
+        Verdict verdict = VerdictParser.parse(answer.toString());
+        assertEquals(Verdict.Level.RED, verdict.level);
+        assertTrue(verdict.item.canConfirm());
+        String readAloud = verdict.spokenText();
+        assertTrue(readAloud.indexOf("Don't send money") < readAloud.indexOf("What Scout sees"));
     }
 }

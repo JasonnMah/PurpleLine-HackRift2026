@@ -96,8 +96,8 @@ public final class MainActivity extends Activity {
         setContentView(root);
 
         page.addView(Ui.text(this, "Scout", 34, Ui.PURPLE, true));
-        page.addView(Ui.text(this, "Your scam check for online shopping", 21, Ui.INK, true), Ui.fullWidth(this, 2));
-        page.addView(Ui.text(this, "Not sure about a listing, a checkout page or a seller's message? "
+        page.addView(Ui.text(this, "Check for scams and fraud", 21, Ui.INK, true), Ui.fullWidth(this, 2));
+        page.addView(Ui.text(this, "Unsure about a message, giveaway link, listing or payment request? "
                 + "Tap the purple Check pill to check what’s visible. Scroll to check details farther down.", 19, Ui.MUTED, false),
                 Ui.fullWidth(this, 10));
 
@@ -160,7 +160,7 @@ public final class MainActivity extends Activity {
                 : "AI check is off, so Scout only does a basic check. Add GEMINI_API_KEY to .env and rebuild.";
         page.addView(Ui.text(this, ai + "\n\nWhen you tap Check, Scout sends a picture of your screen to Google's "
                 + "Gemini AI. Don't tap it on screens that show card numbers, passwords or OTPs.\n\n"
-                + "Scout looks for warning signs. It can't promise that a seller or product is genuine.",
+                + "Scout checks what's visible. Verify unexpected messages or payment requests independently.",
                 15, Ui.MUTED, false), Ui.fullWidth(this, 24));
 
         results = new ResultLayer(this);
@@ -198,7 +198,7 @@ public final class MainActivity extends Activity {
         if (isDestroyed()) return;
         boolean on = PillService.running;
         pillStatus.setText(on
-                ? "The pill is on. Open your shopping app or chat, then tap Check."
+                ? "The pill is on. Open the message or listing, then tap Check."
                 : "The pill is off. Turn it on, then open Shopee, Carousell or WhatsApp.");
         pillButton.setText(on ? "Turn off the Check pill" : "Turn on the Check pill");
     }

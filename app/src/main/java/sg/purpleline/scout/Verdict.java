@@ -24,6 +24,8 @@ public final class Verdict {
                 case "off_platform_payment": return "Payment outside the marketplace";
                 case "off_platform_contact": return "Move the conversation outside the marketplace";
                 case "off_platform": return "Asks you to pay or chat outside the app";
+                case "phishing_request": return "Possible phishing request";
+                case "giveaway_link": return "Unverified giveaway link";
                 case "price_anomaly": return "Price looks too good to be true";
                 case "seller_credibility": return "Shop record needs a closer look";
                 default: return "Other warning sign";
@@ -33,6 +35,7 @@ public final class Verdict {
 
     public final Level level;
     final TrustScore trustScore;
+    final ListingItem item;
     public final String headline;
     public final String reason;
     public final String nextStep;
@@ -45,8 +48,14 @@ public final class Verdict {
 
     Verdict(Level level, TrustScore trustScore, String headline, String reason, String nextStep, String familyMessage,
                    List<Flag> flags, Source source, String note, long latencyMs) {
+        this(level, trustScore, headline, reason, nextStep, familyMessage, flags, source, note, latencyMs, null);
+    }
+
+    Verdict(Level level, TrustScore trustScore, String headline, String reason, String nextStep, String familyMessage,
+            List<Flag> flags, Source source, String note, long latencyMs, ListingItem item) {
         this.level = level;
         this.trustScore = trustScore;
+        this.item = item;
         this.headline = headline;
         this.reason = reason;
         this.nextStep = nextStep;
@@ -58,20 +67,23 @@ public final class Verdict {
     }
 
     public Verdict withSource(Source source, String note, long latencyMs) {
-        return new Verdict(level, trustScore, headline, reason, nextStep, familyMessage, flags, source, note, latencyMs);
+        return new Verdict(level, trustScore, headline, reason, nextStep, familyMessage, flags, source, note, latencyMs, item);
     }
 
     public String levelLabel() {
         switch (level) {
-            case GREEN: return "No warning signs seen";
+            case GREEN: return "Shop details support trust";
             case RED: return "Stop. This looks like a scam";
             default: return "Be careful";
         }
     }
 
     public String spokenText() {
-        return levelLabel() + ". " + headline + ". " + reason + " " + nextStep
-                + " " + trustScore.label() + ". " + trustScore.explanation;
+        String assessment = headline + ". " + reason + " " + nextStep;
+        String itemText = item == null ? "" : item.spokenText() + " ";
+        return levelLabel() + ". "
+                + (level == Level.RED ? assessment + " " + itemText : itemText + assessment + " ")
+                + trustScore.label() + ". " + trustScore.explanation;
     }
 
     public boolean suggestsFamilyCheck() {
@@ -80,7 +92,7 @@ public final class Verdict {
 
     public static String defaultHeadline(Level level) {
         switch (level) {
-            case GREEN: return "No warning signs on this screen";
+            case GREEN: return "Review the item and shop details";
             case RED: return "This looks like a scam";
             default: return "Some things need a closer look";
         }
@@ -88,7 +100,7 @@ public final class Verdict {
 
     public static String defaultNextStep(Level level) {
         switch (level) {
-            case GREEN: return "You can carry on. Always pay inside the app's own checkout.";
+            case GREEN: return "Confirm the item and option. Use the marketplace checkout if you decide to buy.";
             case RED: return "Don't pay. Go back and leave this listing or chat.";
             default: return "Don't pay yet. Ask someone you trust to check it with you.";
         }

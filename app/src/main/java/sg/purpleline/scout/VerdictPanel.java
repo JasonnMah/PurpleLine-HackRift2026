@@ -9,6 +9,7 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.Locale;
 
@@ -34,7 +35,7 @@ final class VerdictPanel {
         TextView title = Ui.text(context, message, 24, Ui.INK, true);
         title.setGravity(Gravity.CENTER);
         card.addView(title, Ui.fullWidth(context, 14));
-        TextView detail = Ui.text(context, "This takes a few seconds. Don't pay while you wait.", 18, Ui.MUTED, false);
+        TextView detail = Ui.text(context, "This takes a few seconds. Wait for the result before acting.", 18, Ui.MUTED, false);
         detail.setGravity(Gravity.CENTER);
         card.addView(detail, Ui.fullWidth(context, 8));
         if (onCancel != null) {
@@ -57,7 +58,9 @@ final class VerdictPanel {
         card.addView(badge, Ui.fullWidth(context, 0));
 
         card.addView(Ui.text(context, verdict.trustScore.label(), 22, Ui.INK, true), Ui.fullWidth(context, 14));
-        card.addView(Ui.text(context, verdict.trustScore.explanation, 18, Ui.MUTED, false), Ui.fullWidth(context, 4));
+        if (verdict.item != null && verdict.level != Verdict.Level.RED) {
+            card.addView(itemConfirmation(context, verdict.item, pad, actions::onClose), Ui.fullWidth(context, 12));
+        }
         card.addView(Ui.text(context, verdict.headline, 26, Ui.INK, true), Ui.fullWidth(context, 16));
         card.addView(Ui.text(context, verdict.reason, 20, Ui.INK, false), Ui.fullWidth(context, 8));
 
@@ -84,6 +87,11 @@ final class VerdictPanel {
         next.addView(Ui.text(context, verdict.nextStep, 20, Ui.INK, false), Ui.fullWidth(context, 4));
         card.addView(next, Ui.fullWidth(context, 16));
 
+        if (verdict.item != null && verdict.level == Verdict.Level.RED) {
+            card.addView(itemConfirmation(context, verdict.item, pad, actions::onClose), Ui.fullWidth(context, 12));
+        }
+        card.addView(Ui.text(context, verdict.trustScore.explanation, 18, Ui.MUTED, false), Ui.fullWidth(context, 10));
+
         if (verdict.suggestsFamilyCheck()) {
             String who = familyName == null || familyName.trim().isEmpty() ? "family" : familyName.trim();
             Button family = Ui.button(context, "Ask " + who + " to check", true);
@@ -98,11 +106,41 @@ final class VerdictPanel {
         card.addView(close, Ui.fullWidth(context, 10));
 
         StringBuilder footer = new StringBuilder(
-                "Scout looks for warning signs. It can't promise that a seller or product is genuine.");
+                "Scout checks what is visible on the screen. Verify unexpected requests independently.");
         if (!verdict.note.isEmpty()) footer.append("\n").append(verdict.note);
         footer.append("\n").append(sourceLabel(verdict));
         card.addView(Ui.text(context, footer.toString(), 15, Ui.MUTED, false), Ui.fullWidth(context, 16));
         return scroll(context, card);
+    }
+
+    private static View itemConfirmation(Context context, ListingItem item, int pad, Runnable onClose) {
+        LinearLayout section = new LinearLayout(context);
+        section.setOrientation(LinearLayout.VERTICAL);
+        section.setBackground(Ui.outlined(context, Ui.SURFACE, Ui.LINE, 14));
+        section.setPadding(pad, pad, pad, pad);
+        section.addView(Ui.text(context, "What Scout sees", 18, Ui.PURPLE, true));
+        section.addView(Ui.text(context, item.title(), 24, Ui.INK, true), Ui.fullWidth(context, 4));
+        if (!item.option.isEmpty()) {
+            section.addView(Ui.text(context, "Selected option: " + item.option, 19, Ui.INK, false),
+                    Ui.fullWidth(context, 4));
+        }
+        if (!item.evidence.isEmpty() && !item.evidence.equalsIgnoreCase(item.name)) {
+            section.addView(Ui.text(context, "Listing says “" + item.evidence + "”", 17, Ui.MUTED, false),
+                    Ui.fullWidth(context, 4));
+        }
+        section.addView(Ui.text(context, item.guidance(), 18, Ui.INK, false), Ui.fullWidth(context, 6));
+        if (!item.canConfirm()) return section;
+
+        Button yes = Ui.button(context, "Yes, that's what I wanted", false);
+        Button other = Ui.button(context, "I wanted something else", false);
+        yes.setOnClickListener(view -> onClose.run());
+        other.setOnClickListener(view -> {
+            onClose.run();
+            Toast.makeText(context, "Find the item you wanted and check it before paying.", Toast.LENGTH_LONG).show();
+        });
+        section.addView(yes, Ui.fullWidth(context, 10));
+        section.addView(other, Ui.fullWidth(context, 8));
+        return section;
     }
 
     static String sourceLabel(Verdict verdict) {

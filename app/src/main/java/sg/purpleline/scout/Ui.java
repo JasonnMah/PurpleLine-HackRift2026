@@ -100,7 +100,7 @@ final class Ui {
 
     static String symbol(Verdict.Level level) {
         switch (level) {
-            case GREEN: return "✓";
+            case GREEN: return "●";
             case RED: return "✕";
             default: return "!";
         }

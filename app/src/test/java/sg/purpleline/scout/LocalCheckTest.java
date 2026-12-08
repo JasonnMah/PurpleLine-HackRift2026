@@ -64,4 +64,18 @@ public class LocalCheckTest {
         assertEquals(Verdict.Level.YELLOW, empty.level);
         assertFalse(empty.suggestsFamilyCheck() && empty.level == Verdict.Level.GREEN);
     }
+
+    @Test
+    public void prizeAndGiveawayLinksHaveMessageAdviceOffline() {
+        Verdict prize = check("Claim your prize now! https://example.test/claim");
+        assertEquals(Verdict.Level.RED, prize.level);
+        assertEquals("phishing_request", prize.flags.get(0).type);
+        assertTrue(prize.reason.contains("[link hidden]"));
+        assertFalse(prize.nextStep.contains("seller"));
+
+        Verdict giveaway = check("Join our giveaway: https://chat.whatsapp.com/example");
+        assertEquals(Verdict.Level.YELLOW, giveaway.level);
+        assertEquals("giveaway_link", giveaway.flags.get(0).type);
+        assertTrue(check("You won the match. Watch https://sports.example/highlights").flags.isEmpty());
+    }
 }

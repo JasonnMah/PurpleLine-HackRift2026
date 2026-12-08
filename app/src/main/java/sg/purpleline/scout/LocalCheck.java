@@ -6,8 +6,8 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 /**
- * Offline check of the text Scout reads from the screen. It only looks for requests to pay or chat
- * outside the app. It can't judge prices or sellers, so it never returns green.
+ * Offline check for direct payment, contact and basic giveaway lures in visible text.
+ * It can't confirm the sender or judge prices or shops, so it never returns green.
  */
 final class LocalCheck {
     private static final Pattern SENTENCE_SPLIT = Pattern.compile("[!?;]|[.](?=\\s|$)");
@@ -37,6 +37,11 @@ final class LocalCheck {
     private static final Pattern SG_PHONE = Pattern.compile("(?<!\\d)(?:\\+?65[\\s-]?)?[89]\\d{3}[\\s-]?\\d{4}(?!\\d)");
     private static final Pattern CONTACT_VERB = Pattern.compile(
             "\\b(?:call|text|sms|msg|message|contact|pm|dm|add|whats\\s?app)\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern GIVEAWAY = Pattern.compile(
+            "\\b(?:giveaway|prize|lucky draw|raffle)\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern PRIZE_CLAIM = Pattern.compile(
+            "\\b(?:you(?: have|'ve)? won (?:a prize|a gift|our giveaway)|claim (?:your|the) prize|pay (?:a|the) fee to claim)\\b",
+            Pattern.CASE_INSENSITIVE);
 
     private LocalCheck() {
     }
@@ -47,29 +52,38 @@ final class LocalCheck {
                     "Scout couldn't find any words on this screen to check.");
         }
         List<Verdict.Flag> flags = new ArrayList<>();
-        scan:
+        String giveaway = "";
         for (String rawLine : screenText.split("\\n+")) {
             String line = rawLine.trim();
             if (line.isEmpty()) continue;
+            boolean giveawayLine = false;
+            if (!WARNING_TEXT.matcher(line).find() && MessageCheck.hasLink(line)) {
+                if (PRIZE_CLAIM.matcher(line).find()) {
+                    return MessageCheck.assess(line, "", Verdict.Source.BASIC);
+                }
+                giveawayLine = GIVEAWAY.matcher(line).find();
+                if (giveaway.isEmpty() && giveawayLine) giveaway = line;
+            }
             for (String sentence : SENTENCE_SPLIT.split(line)) {
                 if (WARNING_TEXT.matcher(sentence).find()) continue;
-                if (asksForOffAppPayment(sentence) || invitesOffAppChat(sentence)) {
+                if (flags.size() < VerdictParser.MAX_FLAGS
+                        && (asksForOffAppPayment(sentence) || (!giveawayLine && invitesOffAppChat(sentence)))) {
                     addOnce(flags, VerdictParser.clip(sentence, 140));
-                    if (flags.size() >= VerdictParser.MAX_FLAGS) break scan;
                 }
             }
         }
         if (!flags.isEmpty()) {
-            return new Verdict(Verdict.Level.RED, TrustScore.OFF_PLATFORM,
-                    "The seller wants you to pay or chat outside the app",
+            return new Verdict(Verdict.Level.RED, TrustScore.DIRECT_REQUEST,
+                    "This text asks for a direct payment or contact",
                     "Scout read: “" + flags.get(0).evidence + "”",
-                    "Don't pay. Stay in the app and use its checkout, or leave this seller.",
+                    "Don't send money or follow the contact details. Verify the request through a channel you already trust.",
                     "", flags, Verdict.Source.BASIC, "", 0);
         }
+        if (!giveaway.isEmpty()) return MessageCheck.assess("", giveaway, Verdict.Source.BASIC);
         return new Verdict(Verdict.Level.YELLOW, TrustScore.LIMITED,
                 "Scout could only do a basic check",
-                "Scout didn't see a request to pay outside the app. It couldn't check the price or the seller.",
-                "Before you pay, check the seller's ratings, and pay only inside the app's checkout.",
+                "Scout looked for direct payment, contact and prize requests in the visible text.",
+                "Verify unexpected requests independently before opening links, paying or sharing details.",
                 "", Collections.emptyList(), Verdict.Source.BASIC, "", 0);
     }
 
@@ -85,7 +99,8 @@ final class LocalCheck {
     }
 
     private static void addOnce(List<Verdict.Flag> flags, String evidence) {
-        for (Verdict.Flag flag : flags) if (flag.evidence.equals(evidence)) return;
-        flags.add(new Verdict.Flag("off_platform", evidence));
+        String safeEvidence = MessageCheck.hideLinks(evidence);
+        for (Verdict.Flag flag : flags) if (flag.evidence.equals(safeEvidence)) return;
+        flags.add(new Verdict.Flag("off_platform", safeEvidence));
     }
 }

@@ -3,7 +3,13 @@ package sg.purpleline.scout;
 /** Fixed overall transaction score based only on signals visible in this check. */
 final class TrustScore {
     static final TrustScore LIMITED = new TrustScore(50,
-            "50% is the starting point. Scout has too little evidence to judge this purchase.");
+            "50% is the starting point. Scout has too little evidence to judge this screen.");
+    static final TrustScore PHISHING = new TrustScore(0,
+            "The message asks you to do something that could expose your money or personal details.");
+    static final TrustScore GIVEAWAY = new TrustScore(30,
+            "Scout saw a giveaway link whose sender and destination need checking.");
+    static final TrustScore DIRECT_REQUEST = new TrustScore(0,
+            "Scout found a request for a direct payment or contact.");
     static final TrustScore OFF_PLATFORM = new TrustScore(0,
             "A request to pay or move the deal outside the marketplace overrides shop ratings.");
     static final TrustScore PRICE_AND_SHOP = new TrustScore(20,

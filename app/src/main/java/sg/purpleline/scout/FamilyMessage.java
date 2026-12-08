@@ -16,7 +16,7 @@ final class FamilyMessage {
     static String build(Verdict verdict, String familyName, boolean hasScreenshot) {
         String name = familyName == null ? "" : familyName.trim();
         StringBuilder message = new StringBuilder();
-        message.append(name.isEmpty() ? "Hi" : "Hi " + name).append(", can you help me check this before I pay?\n\n");
+        message.append(name.isEmpty() ? "Hi" : "Hi " + name).append(", can you help me check this?\n\n");
         message.append("Scout says: ").append(verdict.levelLabel()).append(". ").append(verdict.headline);
         if (!verdict.headline.endsWith(".")) message.append('.');
         message.append('\n');

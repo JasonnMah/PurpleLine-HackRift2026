@@ -6,7 +6,6 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 /** Turns Gemini's JSON answer into a Verdict, failing towards caution. */
 final class VerdictParser {
@@ -41,12 +40,21 @@ final class VerdictParser {
     static Verdict parse(String modelText) throws JSONException {
         JSONObject answer = new JSONObject(stripFences(modelText));
         String screen = string(answer, "screen_type");
+        String phishing = string(answer, "phishing_request");
+        String giveaway = string(answer, "giveaway_link");
+        if ("message".equals(screen) || !phishing.isEmpty()) {
+            return MessageCheck.assess(phishing, giveaway, Verdict.Source.AI);
+        }
         if (!"listing".equals(screen) && !"seller_chat".equals(screen) && !"checkout".equals(screen)) {
             return result(Verdict.Level.YELLOW, TrustScore.LIMITED, "Scout needs a clearer screen",
-                    "There was no readable shopping listing, checkout or seller chat to check.",
-                    "Open the item or seller chat and tap Check again.", List.of());
+                    "Scout couldn't read a message, listing or checkout on this screen.",
+                    "Open the message or listing and tap Check again.", List.of(), null);
         }
 
+        ListingItem item = "listing".equals(screen)
+                ? new ListingItem(fact(answer, "listing_kind"), fact(answer, "listed_item"),
+                        fact(answer, "selected_option"), fact(answer, "item_evidence"))
+                : null;
         List<Verdict.Flag> flags = new ArrayList<>();
         add(flags, "off_platform_payment", fact(answer, "payment_request"));
         add(flags, "off_platform_contact", fact(answer, "contact_request"));
@@ -59,7 +67,7 @@ final class VerdictParser {
         Number sellerRating = number(answer, "seller_rating", 5);
         Number sellerCount = number(answer, "seller_rating_count", Integer.MAX_VALUE);
 
-        if ("listing".equals(screen)) {
+        if (item != null) {
             String reference = fact(answer, "price_reference");
             if (!price.isEmpty() && !reference.isEmpty() && !price.equalsIgnoreCase(reference)) {
                 add(flags, "price_anomaly", "Listed at " + price + ". Comparable price shown: " + reference);
@@ -83,57 +91,69 @@ final class VerdictParser {
                 case "off_platform_payment":
                     return result(Verdict.Level.RED, TrustScore.OFF_PLATFORM, "The seller asks for a separate payment",
                             "The seller wrote: “" + first.evidence + "”",
-                            "Don't send money to the seller. Use the marketplace checkout or leave the deal.", flags);
+                            "Don't send money to the seller. Use the marketplace checkout or leave the deal.", flags, item);
                 case "off_platform_contact":
                     return result(Verdict.Level.RED, TrustScore.OFF_PLATFORM, "The seller asks to move the conversation",
                             "The seller wrote: “" + first.evidence + "”",
-                            "Keep the conversation in the marketplace. Don't follow the seller's link or number.", flags);
+                            "Keep the conversation in the marketplace. Don't follow the seller's link or number.", flags, item);
                 case "price_anomaly":
                     boolean alsoSeller = flags.size() > 1;
                     String reason = first.evidence + (alsoSeller ? ". " + flags.get(1).evidence : "");
                     return result(alsoSeller ? Verdict.Level.RED : Verdict.Level.YELLOW,
                             alsoSeller ? TrustScore.PRICE_AND_SHOP : TrustScore.PRICE,
                             "This price needs a closer look", reason,
-                            "Check the price of the same model and option in another shop before you pay.", flags);
+                            "Check the price of the same model and option in another shop before you pay.", flags, item);
                 default:
                     return result(Verdict.Level.YELLOW, TrustScore.SHOP, "Check the shop's record",
                             first.evidence,
-                            "Open the shop profile and read its recent reviews before you pay.", flags);
+                            "Open the shop profile and read its recent reviews before you pay.", flags, item);
             }
         }
 
-        if ("listing".equals(screen)) {
-            if (price.isEmpty()) {
-                return result(Verdict.Level.YELLOW, TrustScore.LIMITED, "Show Scout the price",
-                        "The current item price wasn't visible.",
-                        "Scroll to the listing price and tap Check again.", flags);
-            }
-            if (seller.isEmpty() && badge.isEmpty() && sellerRating == null && sellerCount == null
-                    && productRating.isEmpty() && sold.isEmpty()) {
-                return result(Verdict.Level.YELLOW, TrustScore.LIMITED, "Show Scout the shop details",
-                        "The screen showed " + price + ", with no readable shop details, product rating or sales count.",
-                        "Scroll to the seller name, rating or quantity sold and tap Check again.", flags);
-            }
+        if (item != null) {
             List<String> facts = new ArrayList<>();
             if (!seller.isEmpty()) facts.add("Shop: " + seller);
-            if (!badge.isEmpty()) facts.add("Badge shown: " + badge);
+            if (!badge.isEmpty()) facts.add("Marketplace badge: " + badge);
             if (sellerRating != null) facts.add("Shop rating: " + sellerRating + " out of 5");
             if (sellerCount != null) facts.add("Shop ratings: " + sellerCount.intValue());
             if (!productRating.isEmpty()) facts.add("Item rating: " + productRating);
             if (!sold.isEmpty()) facts.add(sold);
-            facts.add("Price: " + price);
-            return result(Verdict.Level.GREEN, TrustScore.listing(badge, sellerRating, sellerCount), "No warning signs on this screen",
-                    String.join(". ", facts), Verdict.defaultNextStep(Verdict.Level.GREEN), flags);
+            if (!price.isEmpty()) facts.add("Price: " + price);
+            String visible = facts.isEmpty() ? "" : String.join(". ", facts) + ". ";
+
+            if (price.isEmpty()) {
+                return result(Verdict.Level.YELLOW, TrustScore.LIMITED, "Show Scout the price",
+                        visible + "The current price for the item or selected option wasn't visible.",
+                        "Scroll to the price for the option you want and tap Check again.", flags, item);
+            }
+            TrustScore score = TrustScore.listing(badge, sellerRating, sellerCount);
+            if (!item.canConfirm()) {
+                return result(Verdict.Level.YELLOW, score, "Check what's included",
+                        visible + "Scout couldn't confirm exactly what the listing will send you.",
+                        item.guidance(), flags, item);
+            }
+            if (score == TrustScore.LIMITED) {
+                String shopEvidence = sellerRating == null || sellerCount == null
+                        ? "Scout couldn't read a marketplace badge or both the shop rating and rating count."
+                        : "The visible shop rating and rating count give Scout limited evidence about the seller.";
+                return result(Verdict.Level.YELLOW, score, "Limited shop evidence",
+                        visible + shopEvidence,
+                        "Open the shop profile and check the shop's ratings and recent reviews before paying.", flags, item);
+            }
+            return result(Verdict.Level.GREEN, score, Verdict.defaultHeadline(Verdict.Level.GREEN),
+                    visible + "Scout didn't see a request to move the deal outside the marketplace.",
+                    Verdict.defaultNextStep(Verdict.Level.GREEN), flags, item);
         }
 
-        return result(Verdict.Level.GREEN, TrustScore.LIMITED, "No warning signs on this screen",
-                "Scout saw no request to pay the seller directly or move the deal in this view.",
-                Verdict.defaultNextStep(Verdict.Level.GREEN), flags);
+        String view = "checkout".equals(screen) ? "checkout" : "chat";
+        return result(Verdict.Level.YELLOW, TrustScore.LIMITED, "Only the " + view + " was checked",
+                "Scout saw no request to move the deal in this view. The listing and shop record still need checking.",
+                "Open the item listing and tap Check before you pay.", flags, null);
     }
 
     private static Verdict result(Verdict.Level level, TrustScore trustScore, String headline, String reason, String next,
-                                  List<Verdict.Flag> flags) {
-        return new Verdict(level, trustScore, headline, reason, next, "", flags, Verdict.Source.AI, "", 0);
+                                  List<Verdict.Flag> flags, ListingItem item) {
+        return new Verdict(level, trustScore, headline, reason, next, "", flags, Verdict.Source.AI, "", 0, item);
     }
 
     private static void add(List<Verdict.Flag> flags, String type, String evidence) {

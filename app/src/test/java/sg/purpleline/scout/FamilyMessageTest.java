@@ -20,7 +20,7 @@ public class FamilyMessageTest {
     public void messageNamesTheFamilyMemberAndListsWarningSigns() {
         String message = FamilyMessage.build(red("Can you check this iPhone listing for me?"), "Mei Ling", true);
         assertTrue(message.contains("The screenshot is attached."));
-        assertTrue(message.startsWith("Hi Mei Ling, can you help me check this before I pay?"));
+        assertTrue(message.startsWith("Hi Mei Ling, can you help me check this?"));
         assertTrue(message.contains("Stop. This looks like a scam. The seller wants you to pay outside the app."));
         assertTrue(message.contains("Can you check this iPhone listing for me?"));
         assertTrue(message.contains("• Asks you to pay or chat outside the app: PayNow me direct"));

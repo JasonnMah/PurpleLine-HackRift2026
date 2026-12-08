@@ -40,15 +40,54 @@ public class VerdictParserTest {
     public void productReviewAndSalesCountsAreNotSellerRatings() throws JSONException {
         Verdict verdict = VerdictParser.parse("{\"screen_type\":\"listing\",\"price\":\"S$129\","
                 + "\"product_rating\":\"0 ratings\",\"quantity_sold\":\"0 sold\"}");
-        assertEquals(Verdict.Level.GREEN, verdict.level);
+        assertEquals(Verdict.Level.YELLOW, verdict.level);
         assertTrue(verdict.flags.isEmpty());
     }
 
     @Test
-    public void plainGreenStaysGreenAndDoesNotAskFamily() throws JSONException {
+    public void checkoutWithoutOffPlatformRequestsStillNeedsAListingCheck() throws JSONException {
         Verdict verdict = VerdictParser.parse("```json\n{\"screen_type\":\"checkout\"}\n```");
-        assertEquals(Verdict.Level.GREEN, verdict.level);
-        assertFalse(verdict.suggestsFamilyCheck());
+        assertEquals(Verdict.Level.YELLOW, verdict.level);
+        assertEquals(50, verdict.trustScore.percent);
+        assertTrue(verdict.reason.contains("listing and shop record still need checking"));
+        assertTrue(verdict.suggestsFamilyCheck());
+    }
+
+    @Test
+    public void suspiciousPrizeClaimGetsMessageAdviceAndHidesTheLink() throws JSONException {
+        JSONObject answer = new JSONObject().put("screen_type", "message")
+                .put("phishing_request", "You won a prize! Claim it now at https://claim-prize.example/login");
+        Verdict verdict = VerdictParser.parse(answer.toString());
+        assertEquals(Verdict.Level.RED, verdict.level);
+        assertEquals(0, verdict.trustScore.percent);
+        assertEquals("Possible phishing message", verdict.headline);
+        assertTrue(verdict.reason.contains("You won a prize"));
+        assertFalse(verdict.spokenText().contains("marketplace"));
+        String family = FamilyMessage.build(verdict, "", true);
+        assertTrue(family.contains("[link hidden]"));
+        assertFalse(family.contains("claim-prize.example"));
+    }
+
+    @Test
+    public void giveawayInviteWithNoOtherEvidenceNeedsVerification() throws JSONException {
+        JSONObject answer = new JSONObject().put("screen_type", "message")
+                .put("giveaway_link", "Join our giveaway at https://raffle.example/join")
+                .put("contact_request", "Join our giveaway");
+        Verdict verdict = VerdictParser.parse(answer.toString());
+        assertEquals(Verdict.Level.YELLOW, verdict.level);
+        assertEquals("Check this giveaway link", verdict.headline);
+        assertTrue(verdict.nextStep.contains("organiser"));
+        assertFalse(verdict.spokenText().contains("seller"));
+    }
+
+    @Test
+    public void ordinaryMessageDoesNotInheritSellerAdvice() throws JSONException {
+        Verdict verdict = VerdictParser.parse("{\"screen_type\":\"message\"}");
+        assertEquals(Verdict.Level.YELLOW, verdict.level);
+        assertEquals(50, verdict.trustScore.percent);
+        assertTrue(verdict.flags.isEmpty());
+        assertTrue(verdict.reason.contains("couldn't verify the sender"));
+        assertFalse(verdict.spokenText().contains("listing"));
     }
 
     @Test

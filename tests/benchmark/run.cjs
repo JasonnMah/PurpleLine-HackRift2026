@@ -104,17 +104,21 @@ function verdictFor(answer) {
     const count = answer.seller_rating_count;
     const hasRating = Number.isFinite(rating) && rating >= 0 && rating <= 5;
     const hasCount = Number.isInteger(count) && count >= 0 && count <= 2147483647;
+    if (text('phishing_request')) return 'red';
+    if (screen === 'message') return 'yellow';
     if (!['listing', 'seller_chat', 'checkout'].includes(screen)) return 'yellow';
     if (text('payment_request') || text('contact_request')) return 'red';
-    if (screen !== 'listing') return 'green';
+    if (screen !== 'listing') return 'yellow';
     const price = text('price');
     const reference = text('price_reference');
     const priceFlag = price && reference && price.toLowerCase() !== reference.toLowerCase();
     const sellerFlag = (hasRating && rating < 3) || (hasCount && count < 3) || text('seller_recent');
     if (priceFlag && sellerFlag) return 'red';
     if (priceFlag || sellerFlag || !price) return 'yellow';
-    return hasRating || hasCount || ['seller_name', 'store_badge', 'product_rating', 'quantity_sold'].some(text)
-        ? 'green' : 'yellow';
+    const itemIdentified = ['product', 'accessory'].includes(answer.listing_kind)
+        && text('listed_item') && text('item_evidence');
+    const shopEvidence = text('store_badge') || (hasRating && rating >= 4.5 && hasCount && count >= 10);
+    return itemIdentified && shopEvidence ? 'green' : 'yellow';
 }
 
 function percentile(values, p) {

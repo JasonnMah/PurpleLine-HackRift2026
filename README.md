@@ -3,17 +3,25 @@ Team PurpleLine's repo for HackRift 2026
 
 ## Scout
 
-Scout is a scam check for older and first-time online shoppers in Singapore. A purple **Check** pill floats over any app. When a shopper is unsure about a listing, a checkout page or a seller's message, they tap it. Scout takes one picture of the screen, checks it for scam warning signs, and shows a large, plain-English verdict that it also reads aloud:
+Scout helps people in Singapore spot scams and fraud in messages, shopping listings and payment requests. Tap the floating **Check** pill or import a screenshot. Scout checks what it can see and reads its verdict aloud:
 
-- **Green:** no warning signs seen.
-- **Yellow:** be careful, or there isn't enough on screen to judge.
+- **Green:** Scout identified the item and price, found supporting shop details, and detected no warning signs. Check the item and option before deciding.
+- **Yellow:** a warning needs verification, or there is too little visible evidence to judge. A message or checkout-only check stays yellow when Scout finds no explicit warning.
 - **Red:** stop, this looks like a scam.
 
 On yellow and red, **Ask family to check** opens WhatsApp with the warning and the screenshot, ready to send to a saved family member.
 
-Scout checks for direct requests to pay or move the deal outside the marketplace first. For a listing, it looks for the shop name and badge, shop rating and review count, item rating, quantity sold and price. A different retailer name or missing badge does not raise a warning by itself. Price warnings need a comparable price visible on the screen.
+For WhatsApp, SMS, email and other messages, Scout looks for phishing signs such as a link to claim a prize the sender says you won, a prize fee, or a request for passwords or one-time codes. It explains the warning using the visible wording and hides links in the result. A giveaway invitation with a link and no stronger warning gets a yellow result with steps to verify the organiser independently.
 
-The AI check uses Google Gemini. If Gemini can't be reached, Scout reads the screen's text on the phone and does a basic check for requests to pay or chat outside the app. The basic check never shows green. Scout looks for warning signs only. It can't confirm that a seller or product is genuine.
+For shopping, Scout looks for requests to pay or move the deal off the marketplace and checks visible shop and item details. Price warnings need a comparable price visible on the screen.
+
+The AI check uses Google Gemini. If Gemini can't be reached, Scout reads the text on the phone and looks for direct payment, contact and common prize requests. Scout evaluates the screenshot. It cannot verify the sender or open and check a link's destination.
+
+### Confirm the item
+
+**What Scout sees** names the item from the listing and shows a visibly selected option when available. Gemini uses the title, included-items wording and selected option to distinguish an accessory, such as a cover for a JBL Flip 7, from the speaker itself. Both answers close the check result. **I wanted something else** also displays a brief reminder to find the intended item and check it before paying.
+
+If Scout can't tell what the listing includes, it asks the shopper to show the full title or select an option and check again. Item identification requires the AI check. The offline check still looks for off-platform requests in the text.
 
 ### Overall trust score
 
@@ -23,6 +31,8 @@ The first matching row sets the score. Seller details cannot offset a warning.
 
 | Visible evidence | Overall trust score |
 |---|---|
+| Explicit phishing or suspicious prize claim request | 0% |
+| Giveaway invitation with a link and limited evidence about its sender | 30% |
 | Seller asks to pay or move the deal outside the marketplace | 0% |
 | Both a comparable-price warning and a shop-record warning | 20% |
 | Comparable-price warning alone | 30% |
@@ -32,7 +42,9 @@ The first matching row sets the score. Seller details cannot offset a warning.
 
 Product ratings and units sold appear in the evaluation but do not earn shop-rating points. Identical extracted evidence always gives the same percentage. A different crop or a different reading of the image can change which rules apply.
 
-On 8 December 2026, all 27 Android unit tests passed and the debug APK built. In an emulator with the offline check, importing a test screenshot that said “Please PayNow me directly” showed a red verdict and 0%. Tapping the floating Check button on a screen without readable text showed a yellow verdict and 50%, with the limited-evidence explanation. Testing the score with shoppers and measuring its accuracy on labelled real listings are still open.
+The 50% starting score always appears with a yellow verdict. A higher score can also appear with yellow when shop details are visible but the item or selected option is unclear.
+
+The debug APK built and all 30 Android unit tests passed. On a Huawei running Android 10, Gemini identified a black JBL Flip 7 cover from an imported synthetic listing. Scout showed a yellow 50% result with an explanation of the missing shop evidence. Both item-confirmation buttons worked without changing the score. Earlier offline emulator checks showed red and 0% for a direct PayNow request, and yellow and 50% for an unreadable screen. Testing with shoppers and measuring accuracy on labelled real listings are still open.
 
 ### Set up
 
@@ -57,6 +69,8 @@ Scout sends one screenshot per new AI check with `store: false`. An exact repeat
 - Unit tests: `gradlew testDebugUnitTest`
 - Scam benchmark (needs a key and your own screenshots): see `tests/benchmark/README.md`, then run `node tests/benchmark/run.cjs` with Node 18 or later.
 - User test with older shoppers: `docs/user-test-sheet.md`
+
+The message-check build passed all 34 Android unit tests. A synthetic WhatsApp prize claim that asked for card details showed **Possible phishing message** and **0%** on a Huawei running Android 10.
 
 ### Change the AI check
 
