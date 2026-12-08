@@ -52,7 +52,8 @@ final class VerdictPanel {
         return scroll(context, card);
     }
 
-    static View verdict(Context context, Verdict verdict, String familyName, Actions actions, Executor worker) {
+    static View verdict(Context context, Verdict verdict, String familyName, Actions actions, Executor worker,
+                        Runnable addShopScreenshot) {
         LinearLayout card = card(context);
         int strong = Ui.strong(verdict.level);
 
@@ -64,6 +65,14 @@ final class VerdictPanel {
         card.addView(badge, Ui.fullWidth(context, 0));
 
         card.addView(Ui.text(context, verdict.trustScore.label(), 22, Ui.INK, true), Ui.fullWidth(context, 14));
+        if (!verdict.note.isEmpty()) {
+            card.addView(Ui.text(context, verdict.note, 17, Ui.MUTED, false), Ui.fullWidth(context, 8));
+        }
+        if (addShopScreenshot != null) {
+            Button add = Ui.button(context, "Add shop screenshot", false);
+            add.setOnClickListener(view -> addShopScreenshot.run());
+            card.addView(add, Ui.fullWidth(context, 12));
+        }
         if (verdict.item != null && verdict.level != Verdict.Level.RED) {
             card.addView(itemConfirmation(context, verdict.item, pad, actions::onClose), Ui.fullWidth(context, 12));
         }
@@ -100,8 +109,8 @@ final class VerdictPanel {
             card.addView(priceComparison(context, verdict.priceQuery, actions::onClose, worker, pad),
                     Ui.fullWidth(context, 12));
         } else if (verdict.level != Verdict.Level.RED && verdict.item != null && !verdict.item.accessory) {
-            card.addView(Ui.text(context, "To compare online prices, show the brand, exact model, selected option "
-                    + "and one price for the new item.", 17, Ui.MUTED, false), Ui.fullWidth(context, 12));
+            card.addView(Ui.text(context, "To check online prices, show the brand and exact model of the new item.",
+                    17, Ui.MUTED, false), Ui.fullWidth(context, 12));
         }
         card.addView(Ui.text(context, verdict.trustScore.explanation, 18, Ui.MUTED, false), Ui.fullWidth(context, 10));
         if (!verdict.scoreBreakdown.isEmpty()) {
@@ -123,9 +132,26 @@ final class VerdictPanel {
 
         StringBuilder footer = new StringBuilder(
                 "Scout checks what is visible on the screen. Verify unexpected requests independently.");
-        if (!verdict.note.isEmpty()) footer.append("\n").append(verdict.note);
         footer.append("\n").append(sourceLabel(verdict));
         card.addView(Ui.text(context, footer.toString(), 15, Ui.MUTED, false), Ui.fullWidth(context, 16));
+        return scroll(context, card);
+    }
+
+    static View confirmShopScreenshot(Context context, ListingCapture first, ListingCapture second,
+                                      Runnable combine, Runnable keepSeparate) {
+        LinearLayout card = card(context);
+        card.addView(Ui.text(context, "Is this the seller on the first listing?", 24, Ui.INK, true));
+        card.addView(Ui.text(context, "First listing: " + first.evidence().item().title()
+                + "\nShop in the second screenshot: " + second.evidence().seller(), 20, Ui.INK, false),
+                Ui.fullWidth(context, 12));
+        card.addView(Ui.text(context, "Confirm only if you opened this seller from the first listing.", 18, Ui.MUTED, false),
+                Ui.fullWidth(context, 8));
+        Button useShop = Ui.button(context, "Use these shop details", true);
+        useShop.setOnClickListener(view -> combine.run());
+        card.addView(useShop, Ui.fullWidth(context, 14));
+        Button separate = Ui.button(context, "Keep the checks separate", false);
+        separate.setOnClickListener(view -> keepSeparate.run());
+        card.addView(separate, Ui.fullWidth(context, 8));
         return scroll(context, card);
     }
 
@@ -136,7 +162,8 @@ final class VerdictPanel {
         section.setBackground(Ui.outlined(context, Ui.SURFACE, Ui.LINE, 14));
         section.setPadding(pad, pad, pad, pad);
         section.addView(Ui.text(context, "Singapore price comparison", 19, Ui.INK, true));
-        section.addView(Ui.text(context, query.product() + " · Your price " + PriceComparison.sgd(query.listingCents()),
+        String listingPrice = query.listingCents() > 0 ? PriceComparison.sgd(query.listingCents()) : "NIL";
+        section.addView(Ui.text(context, query.product() + " · Your price " + listingPrice,
                 18, Ui.INK, false), Ui.fullWidth(context, 4));
         boolean canCompare = ShoppingSearch.available() || OfficialPrices.hasDirectPage(query);
         TextView summary = Ui.text(context, canCompare
@@ -176,24 +203,47 @@ final class VerdictPanel {
     private static void showOnlinePrices(Context context, PriceComparison comparison, TextView summary,
                                          LinearLayout offers, Runnable onClose) {
         summary.setTextColor(comparison.unusuallyLow() ? Ui.strong(Verdict.Level.YELLOW) : Ui.MUTED);
-        PriceComparison.Offer official = comparison.officialOffer();
-        if (official != null) {
-            long percent = comparison.percentBelowOfficial();
-            String difference = percent == 0 ? "Your listing is close to the brand price."
-                    : "Your listing is " + Math.abs(percent) + "% " + (percent > 0 ? "below" : "above")
-                            + " the brand price.";
-            summary.setText("Official brand price: " + PriceComparison.sgd(official.cents()) + " from "
-                    + official.seller() + "\n" + official.title() + "\n" + difference + (comparison.unusuallyLow()
-                    ? " Check that the listing includes the complete item and correct option before paying." : ""));
+        PriceComparison.OfficialPrice officialPrice = comparison.officialPrice();
+        if (officialPrice != null) {
+            PriceComparison.Offer official = officialPrice.reference();
+            if (officialPrice.referenceOnly()) {
+                String lowest = PriceComparison.sgd(official.cents());
+                String range = officialPrice.highestCents() == official.cents() ? "from " + lowest
+                        : lowest + " to " + PriceComparison.sgd(officialPrice.highestCents());
+                summary.setText("Official " + official.seller() + " prices: " + range
+                        + "\nShow the selected option and listing price for an exact comparison.");
+            } else {
+                long percent = comparison.percentBelowOfficial();
+                String difference = percent == 0 ? "Your listing is close to the brand price."
+                        : "Your listing is " + Math.abs(percent) + "% " + (percent > 0 ? "below" : "above")
+                                + " the brand price.";
+                summary.setText("Official brand price: " + PriceComparison.sgd(official.cents()) + " from "
+                        + official.seller() + "\n" + official.title() + "\n" + difference + (comparison.unusuallyLow()
+                        ? " Check that the listing includes the complete item and correct option before paying." : ""));
+            }
             Button source = Ui.button(context, "View official product page", false);
+            boolean separateRangeSources = officialPrice.referenceOnly()
+                    && officialPrice.highestCents() != official.cents()
+                    && !officialPrice.upper().sourceUrl().equals(official.sourceUrl());
+            if (separateRangeSources) source.setText("View lower-priced official option");
             source.setOnClickListener(view -> openShoppingLink(context, official.sourceUrl(), onClose));
             offers.addView(source, Ui.fullWidth(context, 8));
+            if (separateRangeSources) {
+                Button upper = Ui.button(context, "View higher-priced official option", false);
+                upper.setOnClickListener(view -> openShoppingLink(context, officialPrice.upper().sourceUrl(), onClose));
+                offers.addView(upper, Ui.fullWidth(context, 8));
+            }
             return;
         }
         if (!comparison.error().isEmpty()) {
             summary.setText(comparison.error());
         } else if (!comparison.hasEstimate()) {
             summary.setText("No official brand price confirmed. Scout needs at least 3 matching sellers to estimate a typical price.");
+        } else if (comparison.query().referenceOnly()) {
+            summary.setText("Price range from " + comparison.offers().size() + " matching sellers: "
+                    + PriceComparison.sgd(comparison.lowestCents()) + " to "
+                    + PriceComparison.sgd(comparison.highestCents())
+                    + "\nShow the selected option and listing price for an exact comparison.");
         } else {
             String gap = comparison.unusuallyLow()
                     ? "Unusually low asking price. This listing is " + comparison.percentBelowMedian()

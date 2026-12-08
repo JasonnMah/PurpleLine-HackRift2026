@@ -25,11 +25,17 @@ If Scout can't tell what the listing includes, it asks the shopper to show the f
 
 ### Compare online prices
 
-In a listing result with an identifiable new product and one readable price, tap **Compare online prices**. Scout first looks for the same model and variant on the brand's official Singapore site. The initial brand list covers JBL, Sony, Apple and Samsung. One matching official price is enough for a direct comparison, and Scout links to the source.
+In a listing result with an identifiable new product, tap **Compare online prices**. Scout first looks for the same model and variant on the brand's official Singapore site. The initial brand list covers JBL, Sony, Apple and Samsung. One matching official price is enough for a direct comparison when the selected option and listing price are clear.
+
+When the option or listing price is unclear, Scout can show prices across known options for that exact model. It links to the source prices and waits for the selected option and listing price before flagging a price gap.
 
 When Scout cannot confirm an official price, it searches Singapore Google Shopping. It needs comparable offers from at least three sellers to show an average, median and range. A large price difference is a reason to check what the seller will send and whether the seller is authorised. Promotions and differences in condition or options can affect the price.
 
 The known JBL Flip 7 product page can be checked directly. Set **SEARCHAPI_API_KEY** in the ignored **.env** file and rebuild the debug app to enable scoped official-site searches and the market estimate. **Open Google Shopping** is available for manual comparison.
+
+### Add a shop screenshot
+
+After checking a listing with the floating pill, tap **Add shop screenshot**. Keep the same listing open or open its seller profile, show the seller name and ratings, then tap **Check** again. Scout keeps the item reviews, sales and price from the first view and adds shop evidence from the second. If Scout cannot link the views from what it can read, it asks you to confirm the seller. Conflicting listing details keep the checks separate.
 
 ### Overall trust score
 

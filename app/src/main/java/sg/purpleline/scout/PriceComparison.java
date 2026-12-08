@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /** Compares Singapore dollar asking prices for identifiable new retail products. */
-record PriceComparison(Query query, Offer officialOffer, List<Offer> offers, String error) {
+record PriceComparison(Query query, OfficialPrice officialPrice, List<Offer> offers, String error) {
     private static final int MIN_OFFERS = 3;
     private static final int MAX_OFFERS = 8;
     private static final Pattern MONEY = Pattern.compile(
@@ -33,21 +33,35 @@ record PriceComparison(Query query, Offer officialOffer, List<Offer> offers, Str
     private static final String FINISHES = "black|white|blue|green|red|pink|silver|gold|grey|gray"
             + "|purple|yellow|orange|brown|lavender|sage|violet|sand|titanium";
     private static final Pattern FINISH = Pattern.compile("\\b(?:" + FINISHES + ")\\b");
+    private static final Pattern OPTION_MEASUREMENT = Pattern.compile("\\b\\d+\\s*(?:gb|tb|ml|mm|cm|inch)\\b");
     private static final Pattern VARIANT_MARKER = Pattern.compile(
             "\\b(?:pro|max|plus|ultra|mini|lite|slim|fe|se|digital|disc|edition|combo|bundle|kit"
                     + "|case|cover|protector|strap|mount|spare|replacement|accessory|accessories|compatible with|for"
+                    + "|platform|lined|kids|junior|toddler|warranty|sanrio|tomorrowland"
                     + "|" + FINISHES
                     + "|\\d+\\s*(?:gb|tb|ml|mm|cm|inch|pack|pcs)|(?:gen|generation)\\s*\\d+)\\b");
 
-    record Query(String model, String variant, String seller, long listingCents) {
-        static Query from(ListingItem item, String model, String variant, String seller, String price, boolean isNew) {
+    record Query(String model, String variant, String seller, long listingCents, boolean optionUnclear) {
+        Query(String model, String variant, String seller, long listingCents) {
+            this(model, variant, seller, listingCents, false);
+        }
+
+        static Query from(ListingItem item, String title, String model, String variant, String seller, String price,
+                          boolean isNew, boolean optionUnclear) {
             String modelWords = normalise(model);
-            if (!isNew || !item.canConfirm() || item.accessory || !QUERY_TEXT.matcher(model).matches()
-                    || !modelWords.contains(" ") || !hasPhrase(normalise(item.evidence), modelWords)) return null;
+            if (!isNew || item.accessory || (!item.canConfirm() && !item.optionUnclear)
+                    || !QUERY_TEXT.matcher(model).matches() || !modelWords.contains(" ")
+                    || !hasPhrase(normalise(item.evidence + " " + title), modelWords)) return null;
             if (!variant.isEmpty() && (!QUERY_TEXT.matcher(variant).matches() || !hasPhrase(
-                    normalise(item.option + " " + item.evidence), normalise(variant)))) return null;
-            long cents = parseCents(price);
-            return cents > 0 ? new Query(model, variant, seller, cents) : null;
+                    normalise(item.option + " " + item.evidence + " " + title), normalise(variant)))) {
+                variant = "";
+                optionUnclear = true;
+            }
+            return new Query(model, variant, seller, parseCents(price), optionUnclear || item.optionUnclear);
+        }
+
+        boolean referenceOnly() {
+            return optionUnclear || listingCents <= 0;
         }
 
         String product() {
@@ -75,7 +89,7 @@ record PriceComparison(Query query, Offer officialOffer, List<Offer> offers, Str
             return hasPhrase(words, normalise(model)) && !NON_NEW.matcher(words).find();
         }
 
-        boolean matchesOfficialVariant(String title) {
+        boolean matchesOfficialVariant(String title, boolean allowUnspecifiedOptions) {
             if (!matchesModel(title)) return false;
             String words = normalise(title);
             if (!variant.isEmpty()) {
@@ -87,16 +101,30 @@ record PriceComparison(Query query, Offer officialOffer, List<Offer> offers, Str
             }
             String requested = normalise(product());
             Set<String> actual = markers(words);
-            // When the finish is unknown, the official lookup accepts only a common price across matches.
-            if (!FINISH.matcher(requested).find()) actual.removeIf(word -> FINISH.matcher(word).matches());
+            if (allowUnspecifiedOptions) {
+                if (!FINISH.matcher(requested).find()) actual.removeIf(word -> FINISH.matcher(word).matches());
+                if (!OPTION_MEASUREMENT.matcher(requested).find()) {
+                    actual.removeIf(word -> OPTION_MEASUREMENT.matcher(word).matches());
+                }
+            }
             return markers(requested).containsAll(actual);
         }
     }
 
     record Offer(String seller, String title, long cents, String sourceUrl) {}
 
-    static PriceComparison official(Query query, Offer offer) {
-        return new PriceComparison(query, offer, Collections.emptyList(), "");
+    record OfficialPrice(Offer reference, Offer upper, boolean referenceOnly) {
+        long highestCents() {
+            return upper.cents();
+        }
+    }
+
+    static PriceComparison official(Query query, OfficialPrice price) {
+        return new PriceComparison(query, price, Collections.emptyList(), "");
+    }
+
+    Offer officialOffer() {
+        return officialPrice == null ? null : officialPrice.reference();
     }
 
     static PriceComparison fromShoppingResults(Query query, JSONObject response) {
@@ -110,7 +138,8 @@ record PriceComparison(Query query, Offer officialOffer, List<Offer> offers, Str
                 String sellerKey = normalise(seller);
                 if (sellerKey.isEmpty() || sellerKey.equals(normalise(query.seller()))) continue;
                 String title = row.optString("title");
-                if (!query.matches(title) || NON_NEW.matcher(normalise(row.optString("condition"))).find()) continue;
+                boolean matches = query.referenceOnly() ? query.matchesOfficialVariant(title, true) : query.matches(title);
+                if (!matches || NON_NEW.matcher(normalise(row.optString("condition"))).find()) continue;
                 String url = shoppingLink(row.optString("product_link"));
                 long cents = parseCents(row.optString("price"));
                 if (url.isEmpty() || cents <= 0) continue;
@@ -145,11 +174,12 @@ record PriceComparison(Query query, Offer officialOffer, List<Offer> offers, Str
     }
 
     long percentBelowMedian() {
-        return hasEstimate() ? percentBelow(medianCents()) : 0;
+        return hasEstimate() && !query.referenceOnly() ? percentBelow(medianCents()) : 0;
     }
 
     long percentBelowOfficial() {
-        return officialOffer == null ? 0 : percentBelow(officialOffer.cents());
+        return officialPrice == null || officialPrice.referenceOnly()
+                ? 0 : percentBelow(officialPrice.reference().cents());
     }
 
     private long percentBelow(long referenceCents) {
@@ -157,7 +187,9 @@ record PriceComparison(Query query, Offer officialOffer, List<Offer> offers, Str
     }
 
     boolean unusuallyLow() {
-        if (officialOffer != null) return query.listingCents() * 10 <= officialOffer.cents() * 7;
+        if (query.referenceOnly()) return false;
+        if (officialPrice != null) return !officialPrice.referenceOnly()
+                && query.listingCents() * 10 <= officialPrice.reference().cents() * 7;
         return hasEstimate() && query.listingCents() < lowestCents()
                 && query.listingCents() * 10 <= medianCents() * 7;
     }

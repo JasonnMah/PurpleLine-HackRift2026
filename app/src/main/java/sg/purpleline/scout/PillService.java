@@ -82,6 +82,7 @@ public final class PillService extends Service {
     private int checkId;
     private Bitmap lastShot;
     private Verdict lastVerdict;
+    private ListingCapture pendingListing;
 
     private final MediaProjection.Callback projectionCallback = new MediaProjection.Callback() {
         @Override
@@ -301,17 +302,21 @@ public final class PillService extends Service {
             return;
         }
         if (shot == null) {
+            pendingListing = null;
             showVerdict(null, Verdict.cannotCheck("Scout couldn't see the screen",
                     "Scout didn't get a picture of the screen. Turn the pill off and on again in Scout."));
             return;
         }
         Bitmap screen = shot;
         int id = ++checkId;
-        showSheet(VerdictPanel.loading(this, "Checking this screen…", this::closeSheet));
+        ListingCapture first = pendingListing;
+        pendingListing = null;
+        showSheet(VerdictPanel.loading(this, first == null ? "Checking this screen…" : "Reading the shop screenshot…",
+                this::closeSheet));
         worker.execute(() -> {
             Verdict verdict = analyzer.analyze(screen);
             main.post(() -> {
-                if (id == checkId && sheetShown) showVerdict(screen, verdict);
+                if (id == checkId && sheetShown) finishCheck(screen, verdict, first);
             });
         });
     }
@@ -332,7 +337,65 @@ public final class PillService extends Service {
         return cropped;
     }
 
+    private void finishCheck(Bitmap shot, Verdict verdict, ListingCapture first) {
+        if (first == null) {
+            showVerdict(shot, verdict);
+            return;
+        }
+        ListingCapture next = verdict.listingCapture;
+        switch (first.match(next)) {
+            case LINKED:
+                showCombinedCheck(shot, verdict, first, next, false);
+                break;
+            case CONFIRM_SELLER:
+                if (verdict.level == Verdict.Level.RED) {
+                    showSeparateCheck(shot, verdict, "Scout could not match the two screenshots. This check covers the latest view.");
+                    break;
+                }
+                showSheet(VerdictPanel.confirmShopScreenshot(this, first, next,
+                        () -> showCombinedCheck(shot, verdict, first, next, true),
+                        () -> showSeparateCheck(shot, verdict, "This check covers the latest view.")));
+                speaker.speak("Is this the seller on the first listing? " + first.evidence().item().title()
+                        + ". The second screenshot shows " + next.evidence().seller() + ".");
+                break;
+            case DIFFERENT:
+                showSeparateCheck(shot, verdict, "The screenshots show different listing details. This check covers the latest view.");
+                break;
+            case INCOMPLETE:
+                showVerdict(shot, verdict.withSource(verdict.source,
+                        "Scout needs a different view showing the seller name and shop details to combine the checks.",
+                        verdict.latencyMs), verdict.level == Verdict.Level.RED ? null : () -> addShopScreenshot(first));
+                break;
+        }
+    }
+
+    private void showCombinedCheck(Bitmap shot, Verdict latest, ListingCapture first, ListingCapture next,
+                                   boolean sellerConfirmed) {
+        Verdict combined = VerdictParser.combineListingViews(first, next, sellerConfirmed);
+        showVerdict(shot, combined.withSource(Verdict.Source.AI,
+                "Combined two screenshots. Item details are from the first view, with shop evidence added from the second.",
+                latest.latencyMs));
+    }
+
+    private void showSeparateCheck(Bitmap shot, Verdict verdict, String note) {
+        showVerdict(shot, verdict.withSource(verdict.source, note, verdict.latencyMs));
+    }
+
+    private void addShopScreenshot(ListingCapture first) {
+        closeSheet();
+        pendingListing = first;
+        Toast.makeText(this, "Show the seller name and shop rating for this listing, then tap Check again.",
+                Toast.LENGTH_LONG).show();
+    }
+
     private void showVerdict(Bitmap shot, Verdict verdict) {
+        ListingCapture capture = verdict.listingCapture;
+        Runnable add = verdict.level != Verdict.Level.RED && capture != null && capture.canStart()
+                ? () -> addShopScreenshot(capture) : null;
+        showVerdict(shot, verdict, add);
+    }
+
+    private void showVerdict(Bitmap shot, Verdict verdict, Runnable add) {
         lastShot = shot;
         lastVerdict = verdict;
         showSheet(VerdictPanel.verdict(this, verdict, FamilyShare.name(this), new VerdictPanel.Actions() {
@@ -353,7 +416,7 @@ public final class PillService extends Service {
             public void onClose() {
                 closeSheet();
             }
-        }, worker));
+        }, worker, add));
         speak(verdict);
     }
 
@@ -376,9 +439,13 @@ public final class PillService extends Service {
 
     private void closeSheet() {
         checkId++;
+        pendingListing = null;
+        lastShot = null;
+        lastVerdict = null;
         speaker.stop();
         if (sheetShown) {
             windows.removeView(sheet);
+            sheet.removeAllViews();
             sheetShown = false;
         }
         busy = false;

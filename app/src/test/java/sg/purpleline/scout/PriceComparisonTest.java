@@ -77,14 +77,34 @@ public class PriceComparisonTest {
         assertFalse(inRange.unusuallyLow());
     }
 
-    @Test public void requiresAReadableNewProductModelAndOneSingaporeDollarPrice() throws Exception {
+    @Test public void aReadableNewModelCanHaveAnUnclearPriceOrVariant() throws Exception {
         JSONObject answer = listing().put("price_search_new", false);
         assertNull(VerdictParser.parse(answer.toString()).priceQuery);
         answer.put("price_search_new", true).put("price_search_model", "DJI Osmo Action 5");
         assertNull(VerdictParser.parse(answer.toString()).priceQuery);
         answer.put("price_search_model", "DJI Osmo Action 4").put("price", "$120–$350");
-        assertNull(VerdictParser.parse(answer.toString()).priceQuery);
+        PriceComparison.Query query = VerdictParser.parse(answer.toString()).priceQuery;
+        assertTrue(query.referenceOnly());
+        assertEquals(0, query.listingCents());
         answer.put("price", "$19").put("listing_kind", "accessory");
         assertNull(VerdictParser.parse(answer.toString()).priceQuery);
+
+        answer.put("listing_kind", "option_unclear").put("listing_title", "DJI Osmo Action 4")
+                .put("price_search_variant", "").put("price_search_variant_unclear", true);
+        assertTrue(VerdictParser.parse(answer.toString()).priceQuery.referenceOnly());
+    }
+
+    @Test public void retailerRangeCanCoverAnUnclearOptionWithoutMakingAPriceWarning() throws Exception {
+        PriceComparison.Query query = new PriceComparison.Query("Crocs Classic Clog", "", "", 600, true);
+        JSONArray offers = new JSONArray().put(offer("One", "Crocs Classic Clog Black", "$50"))
+                .put(offer("Two", "Crocs Classic Clog White", "$60"))
+                .put(offer("Three", "Crocs Classic Clog Pink", "$70"))
+                .put(offer("Different model", "Crocs Classic Clog Platform", "$90"));
+        PriceComparison result = PriceComparison.fromShoppingResults(query,
+                new JSONObject().put("shopping_results", offers));
+        assertTrue(result.hasEstimate());
+        assertEquals(5_000, result.lowestCents());
+        assertEquals(7_000, result.highestCents());
+        assertFalse(result.unusuallyLow());
     }
 }

@@ -41,7 +41,7 @@ final class ShoppingSearch {
     }
 
     static PriceComparison compare(PriceComparison.Query query, boolean canSearch, PageFetcher fetch) {
-        PriceComparison.Offer official = OfficialPrices.find(query, canSearch, fetch);
+        PriceComparison.OfficialPrice official = OfficialPrices.find(query, canSearch, fetch);
         if (official != null) return PriceComparison.official(query, official);
         if (!canSearch) return failed(query, "Scout couldn't verify an official price. Open Google Shopping to compare offers.");
 

@@ -19,6 +19,42 @@ public class OfficialPricesTest {
     private static final String SONY_URL = "https://store.sony.com.sg/products/wh-1000xm6";
     private static final String SONY_TITLE = "WH-1000XM6 Black";
 
+    @Test public void iphoneProMaxWithoutStorageUsesTheOfficialModelRange() throws Exception {
+        String family = "https://www.apple.com/sg/shop/buy-iphone/iphone-18-pro";
+        String selected = family + "/6.9-inch-display-256gb-black";
+        String search = new JSONObject().put("organic_results", new JSONArray().put(
+                new JSONObject().put("title", "Buy iPhone 18 Pro Max 256GB Black - Apple (SG)")
+                        .put("link", selected))).toString();
+        String productPage = product("iPhone 18 Pro Max 256GB Black", "Offer", "SGD", "2099.00");
+        String familyPage = """
+                <script type="application/json" id="metrics">
+                {"data":{"currency":"SGD","products":[
+                  {"name":"iPhone 18 Pro 256GB Black","price":{"fullPrice":1899}},
+                  {"name":"iPhone 18 Pro Max 256GB Black","price":{"fullPrice":2099}},
+                  {"name":"iPhone 18 Pro Max 512GB Black","price":{"fullPrice":2399}},
+                  {"name":"iPhone 18 Pro Max 2TB Burgundy","price":{"fullPrice":3899}}
+                ]}}
+                </script>
+                """;
+        PriceComparison.Query query = new PriceComparison.Query("Apple iPhone 18 Pro Max", "", "", 197_900);
+        List<String> requests = new ArrayList<>();
+        PriceComparison result = ShoppingSearch.compare(query, true, url -> {
+            requests.add(url);
+            if (url.contains("engine=google&")) return search;
+            if (family.equals(url)) return familyPage;
+            if (selected.equals(url)) return productPage;
+            return "{}";
+        });
+
+        assertNotNull("An official Pro Max model reference should be shown", result.officialOffer());
+        assertEquals(209_900, result.officialOffer().cents());
+        assertEquals(389_900, result.officialPrice().highestCents());
+        assertTrue(result.officialPrice().referenceOnly());
+        assertEquals(family, result.officialOffer().sourceUrl());
+        assertFalse(result.unusuallyLow());
+        assertTrue(requests.stream().noneMatch(url -> url.contains("engine=google_shopping&")));
+    }
+
     @Test public void oneOfficialJblPriceIsEnoughForTheUsersListing() throws Exception {
         JSONObject screenshot = new JSONObject()
                 .put("screen_type", "listing").put("listing_kind", "product")
@@ -115,6 +151,7 @@ public class OfficialPricesTest {
 
         assertEquals("iPhone 17 512GB Black", result.officialOffer().title());
         assertEquals(159_900, result.officialOffer().cents());
+        assertFalse(result.officialPrice().referenceOnly());
     }
 
     @Test public void usesSamsungStorageAndFinishToSelectTheOfficialSku() throws Exception {
@@ -142,6 +179,63 @@ public class OfficialPricesTest {
 
         assertEquals(202_800, result.officialOffer().cents());
         assertEquals(offerPage, result.officialOffer().sourceUrl());
+        assertFalse(result.officialPrice().referenceOnly());
+    }
+
+    @Test public void unclearStorageReturnsASamsungRangeWithoutIncludingDifferentModels() throws Exception {
+        String page = "https://www.samsung.com/sg/smartphones/galaxy-s26-ultra/buy/";
+        String search = new JSONObject().put("organic_results", new JSONArray().put(
+                new JSONObject().put("title", "Buy Samsung Galaxy S26 Ultra | Samsung Singapore")
+                        .put("link", page))).toString();
+        String html = """
+                <script type="application/ld+json">
+                {"@type":"ProductGroup","name":"Galaxy S26 Ultra","hasVariant":[
+                  {"@type":"Product","name":"Galaxy S26 Ultra 256 GB｜12 GB Black",
+                   "offers":{"@type":"Offer","priceCurrency":"SGD","price":"2028"}},
+                  {"@type":"Product","name":"Galaxy S26 Ultra 512 GB｜12 GB Black",
+                   "offers":{"@type":"Offer","priceCurrency":"SGD","price":"2328"}},
+                  {"@type":"Product","name":"Galaxy S26 Ultra 1 TB｜16 GB White",
+                   "offers":{"@type":"Offer","priceCurrency":"SGD","price":"2628"}},
+                  {"@type":"Product","name":"Galaxy S26 Ultra 256 GB Case",
+                   "offers":{"@type":"Offer","priceCurrency":"SGD","price":"48"}},
+                  {"@type":"Product","name":"Galaxy S26 Plus 256 GB",
+                   "offers":{"@type":"Offer","priceCurrency":"SGD","price":"1598"}}
+                ]}
+                </script>
+                """;
+        PriceComparison.Query query = new PriceComparison.Query("Samsung Galaxy S26 Ultra", "", "", 60_000, true);
+        PriceComparison result = ShoppingSearch.compare(query, true, url -> {
+            if (url.contains("engine=google&")) return search;
+            if (page.equals(url)) return html;
+            throw new AssertionError("Unexpected market fallback: " + url);
+        });
+        assertTrue(result.officialPrice().referenceOnly());
+        assertEquals(202_800, result.officialOffer().cents());
+        assertEquals(262_800, result.officialPrice().highestCents());
+        assertFalse(result.unusuallyLow());
+    }
+
+    @Test public void combinesVerifiedSonyOptionsFromSeparateOfficialPages() throws Exception {
+        String black = SONY_URL + "-black";
+        String white = SONY_URL + "-white";
+        String search = new JSONObject().put("organic_results", new JSONArray()
+                .put(new JSONObject().put("title", "WH-1000XM6 Black").put("link", black))
+                .put(new JSONObject().put("title", "WH-1000XM6 White").put("link", white))).toString();
+        String blackPage = product("WH-1000XM6 Black", "Offer", "SGD", "479.00");
+        String whitePage = product("WH-1000XM6 White", "Offer", "SGD", "509.00");
+        PriceComparison.Query query = new PriceComparison.Query("Sony WH-1000XM6", "", "", 20_000, true);
+        PriceComparison result = ShoppingSearch.compare(query, true, url -> {
+            if (url.contains("engine=google&")) return search;
+            if (black.equals(url)) return blackPage;
+            if (white.equals(url)) return whitePage;
+            throw new AssertionError("Unexpected market fallback: " + url);
+        });
+        assertTrue(result.officialPrice().referenceOnly());
+        assertEquals(47_900, result.officialOffer().cents());
+        assertEquals(50_900, result.officialPrice().highestCents());
+        assertEquals(black, result.officialOffer().sourceUrl());
+        assertEquals(white, result.officialPrice().upper().sourceUrl());
+        assertFalse(result.unusuallyLow());
     }
 
     private static JSONObject searchResults() throws Exception {

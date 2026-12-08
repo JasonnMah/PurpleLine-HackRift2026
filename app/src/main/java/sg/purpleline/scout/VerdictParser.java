@@ -50,16 +50,39 @@ final class VerdictParser {
         if ("message".equals(screen) || !phishing.isEmpty()) {
             return MessageCheck.assess(phishing, giveaway, Verdict.Source.AI);
         }
-        if (!"listing".equals(screen) && !"seller_chat".equals(screen) && !"checkout".equals(screen)) {
+        boolean shopProfile = "shop_profile".equals(screen);
+        if (!shopProfile && !"listing".equals(screen) && !"seller_chat".equals(screen) && !"checkout".equals(screen)) {
             return result(Verdict.Level.YELLOW, TrustScore.LIMITED, "Scout needs a clearer screen",
                     "Scout couldn't read a message, listing or checkout on this screen.",
                     retryWithScreenshot("Open the product page or message you want to check."), List.of(), null);
         }
 
-        ListingEvidence listing = "listing".equals(screen) ? listingEvidence(answer) : null;
+        String payment = fact(answer, "payment_request");
+        String contact = fact(answer, "contact_request");
+        if (!shopProfile && !"listing".equals(screen)) {
+            return assessShopping(screen, null, payment, contact, "");
+        }
+        ListingCapture capture = new ListingCapture(listingEvidence(answer), string(answer, "listing_title"),
+                fact(answer, "marketplace"), fact(answer, "selected_option"), payment, contact,
+                fact(answer, "seller_recent"), shopProfile);
+        return assessShopping(screen, capture.evidence(), payment, contact, capture.recent()).withListingCapture(capture);
+    }
+
+    static Verdict combineListingViews(ListingCapture first, ListingCapture next, boolean sellerConfirmed) {
+        ListingCapture.Match match = first.match(next);
+        if (match != ListingCapture.Match.LINKED && (match != ListingCapture.Match.CONFIRM_SELLER || !sellerConfirmed)) {
+            throw new IllegalArgumentException("The screenshots could not be linked");
+        }
+        ListingCapture combined = first.withShopDetails(next);
+        return assessShopping("listing", combined.evidence(), combined.payment(), combined.contact(), combined.recent());
+    }
+
+    private static Verdict assessShopping(String screen, ListingEvidence listing, String payment, String contact,
+                                          String recent) {
+        boolean shopProfile = "shop_profile".equals(screen);
         List<Verdict.Flag> flags = new ArrayList<>();
-        add(flags, "off_platform_payment", fact(answer, "payment_request"));
-        add(flags, "off_platform_contact", fact(answer, "contact_request"));
+        add(flags, "off_platform_payment", payment);
+        add(flags, "off_platform_contact", contact);
 
         if (listing != null) {
             String price = listing.price();
@@ -77,34 +100,40 @@ final class VerdictParser {
                 int count = sellerCount.intValue();
                 sellerConcerns.add(count + (count == 1 ? " shop rating" : " shop ratings"));
             }
-            String recent = fact(answer, "seller_recent");
             if (!recent.isEmpty()) sellerConcerns.add(recent);
             add(flags, "seller_credibility", String.join(". ", sellerConcerns));
         }
 
         if (!flags.isEmpty()) {
             Verdict.Flag first = flags.get(0);
+            ListingEvidence resultListing = shopProfile ? null : listing;
             switch (first.type) {
                 case "off_platform_payment":
                     return result(Verdict.Level.RED, TrustScore.OFF_PLATFORM, "The seller asks for a separate payment",
                             "The seller wrote: “" + first.evidence + "”",
-                            "Don't send money to the seller. Use the marketplace checkout or leave the deal.", flags, listing);
+                            "Don't send money to the seller. Use the marketplace checkout or leave the deal.", flags, resultListing);
                 case "off_platform_contact":
                     return result(Verdict.Level.RED, TrustScore.OFF_PLATFORM, "The seller asks to move the conversation",
                             "The seller wrote: “" + first.evidence + "”",
-                            "Keep the conversation in the marketplace. Don't follow the seller's link or number.", flags, listing);
+                            "Keep the conversation in the marketplace. Don't follow the seller's link or number.", flags, resultListing);
                 case "price_anomaly":
                     boolean alsoSeller = flags.size() > 1;
                     String reason = first.evidence + (alsoSeller ? ". " + flags.get(1).evidence : "");
                     return result(alsoSeller ? Verdict.Level.RED : Verdict.Level.YELLOW,
                             alsoSeller ? TrustScore.PRICE_AND_SHOP : TrustScore.PRICE,
                             "This price needs a closer look", reason,
-                            "Check the price of the same model and option in another shop before you pay.", flags, listing);
+                            "Check the price of the same model and option in another shop before you pay.", flags, resultListing);
                 default:
                     return result(Verdict.Level.YELLOW, TrustScore.SHOP, "Check the shop's record",
                             first.evidence,
-                            "Open the shop profile and read its recent reviews before you pay.", flags, listing);
+                            "Open the shop profile and read its recent reviews before you pay.", flags, resultListing);
             }
+        }
+
+        if (shopProfile) {
+            return result(Verdict.Level.YELLOW, TrustScore.LIMITED, "Only the shop was checked",
+                    listing.summary() + "The item's price and details still need checking.",
+                    "Open the item listing and tap Check before you pay.", flags, null);
         }
 
         if (listing != null) {
@@ -151,8 +180,10 @@ final class VerdictParser {
                 fact(answer, "selected_option"), fact(answer, "item_evidence"));
         String seller = fact(answer, "seller_name");
         String price = fact(answer, "price");
-        PriceComparison.Query priceQuery = PriceComparison.Query.from(item, fact(answer, "price_search_model"),
-                fact(answer, "price_search_variant"), seller, price, Boolean.TRUE.equals(answer.opt("price_search_new")));
+        PriceComparison.Query priceQuery = PriceComparison.Query.from(item, fact(answer, "listing_title"),
+                fact(answer, "price_search_model"), fact(answer, "price_search_variant"), seller, price,
+                Boolean.TRUE.equals(answer.opt("price_search_new")),
+                Boolean.TRUE.equals(answer.opt("price_search_variant_unclear")));
         Number shopRating = number(answer, "seller_rating", 1, 5);
         Number shopCount = number(answer, "seller_rating_count", 0, Integer.MAX_VALUE);
         if (shopCount != null && shopCount.intValue() == 0

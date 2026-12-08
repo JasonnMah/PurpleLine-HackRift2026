@@ -38,6 +38,7 @@ public final class Verdict {
     final ListingItem item;
     final List<ListingEvidence.ScoreRow> scoreBreakdown;
     final PriceComparison.Query priceQuery;
+    final ListingCapture listingCapture;
     public final String headline;
     public final String reason;
     public final String nextStep;
@@ -51,17 +52,26 @@ public final class Verdict {
     Verdict(Level level, TrustScore trustScore, String headline, String reason, String nextStep, String familyMessage,
                    List<Flag> flags, Source source, String note, long latencyMs) {
         this(level, trustScore, headline, reason, nextStep, familyMessage, flags, source, note, latencyMs,
-                null, List.of(), null);
+                null, List.of(), null, null);
     }
 
     Verdict(Level level, TrustScore trustScore, String headline, String reason, String nextStep, String familyMessage,
             List<Flag> flags, Source source, String note, long latencyMs, ListingItem item,
             List<ListingEvidence.ScoreRow> scoreBreakdown, PriceComparison.Query priceQuery) {
+        this(level, trustScore, headline, reason, nextStep, familyMessage, flags, source, note, latencyMs,
+                item, scoreBreakdown, priceQuery, null);
+    }
+
+    private Verdict(Level level, TrustScore trustScore, String headline, String reason, String nextStep, String familyMessage,
+                    List<Flag> flags, Source source, String note, long latencyMs, ListingItem item,
+                    List<ListingEvidence.ScoreRow> scoreBreakdown, PriceComparison.Query priceQuery,
+                    ListingCapture listingCapture) {
         this.level = level;
         this.trustScore = trustScore;
         this.item = item;
         this.scoreBreakdown = scoreBreakdown;
         this.priceQuery = priceQuery;
+        this.listingCapture = listingCapture;
         this.headline = headline;
         this.reason = reason;
         this.nextStep = nextStep;
@@ -74,7 +84,12 @@ public final class Verdict {
 
     public Verdict withSource(Source source, String note, long latencyMs) {
         return new Verdict(level, trustScore, headline, reason, nextStep, familyMessage, flags, source, note,
-                latencyMs, item, scoreBreakdown, priceQuery);
+                latencyMs, item, scoreBreakdown, priceQuery, listingCapture);
+    }
+
+    Verdict withListingCapture(ListingCapture capture) {
+        return new Verdict(level, trustScore, headline, reason, nextStep, familyMessage, flags, source, note,
+                latencyMs, item, scoreBreakdown, priceQuery, capture);
     }
 
     public String levelLabel() {
