@@ -13,7 +13,7 @@ final class FamilyMessage {
         return digits.length() >= 10 && digits.length() <= 15 ? digits : "";
     }
 
-    static String build(Verdict verdict, String familyName) {
+    static String build(Verdict verdict, String familyName, boolean hasScreenshot) {
         String name = familyName == null ? "" : familyName.trim();
         StringBuilder message = new StringBuilder();
         message.append(name.isEmpty() ? "Hi" : "Hi " + name).append(", can you help me check this before I pay?\n\n");
@@ -27,7 +27,9 @@ final class FamilyMessage {
                 message.append("• ").append(flag.label()).append(": ").append(flag.evidence).append('\n');
             }
         }
-        message.append("\nThe screenshot is attached. (Sent from Scout)");
+        message.append('\n');
+        if (hasScreenshot) message.append("The screenshot is attached. ");
+        message.append("(Sent from Scout)");
         return message.toString();
     }
 }

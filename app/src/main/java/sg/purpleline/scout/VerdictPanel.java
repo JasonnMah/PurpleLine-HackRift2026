@@ -56,6 +56,8 @@ final class VerdictPanel {
         badge.setContentDescription(verdict.levelLabel());
         card.addView(badge, Ui.fullWidth(context, 0));
 
+        card.addView(Ui.text(context, verdict.trustScore.label(), 22, Ui.INK, true), Ui.fullWidth(context, 14));
+        card.addView(Ui.text(context, verdict.trustScore.explanation, 18, Ui.MUTED, false), Ui.fullWidth(context, 4));
         card.addView(Ui.text(context, verdict.headline, 26, Ui.INK, true), Ui.fullWidth(context, 16));
         card.addView(Ui.text(context, verdict.reason, 20, Ui.INK, false), Ui.fullWidth(context, 8));
 

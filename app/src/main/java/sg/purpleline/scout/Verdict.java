@@ -32,6 +32,7 @@ public final class Verdict {
     }
 
     public final Level level;
+    final TrustScore trustScore;
     public final String headline;
     public final String reason;
     public final String nextStep;
@@ -42,9 +43,10 @@ public final class Verdict {
     public final String note;
     public final long latencyMs;
 
-    public Verdict(Level level, String headline, String reason, String nextStep, String familyMessage,
+    Verdict(Level level, TrustScore trustScore, String headline, String reason, String nextStep, String familyMessage,
                    List<Flag> flags, Source source, String note, long latencyMs) {
         this.level = level;
+        this.trustScore = trustScore;
         this.headline = headline;
         this.reason = reason;
         this.nextStep = nextStep;
@@ -56,7 +58,7 @@ public final class Verdict {
     }
 
     public Verdict withSource(Source source, String note, long latencyMs) {
-        return new Verdict(level, headline, reason, nextStep, familyMessage, flags, source, note, latencyMs);
+        return new Verdict(level, trustScore, headline, reason, nextStep, familyMessage, flags, source, note, latencyMs);
     }
 
     public String levelLabel() {
@@ -68,7 +70,8 @@ public final class Verdict {
     }
 
     public String spokenText() {
-        return levelLabel() + ". " + headline + ". " + reason + " " + nextStep;
+        return levelLabel() + ". " + headline + ". " + reason + " " + nextStep
+                + " " + trustScore.label() + ". " + trustScore.explanation;
     }
 
     public boolean suggestsFamilyCheck() {
@@ -93,7 +96,7 @@ public final class Verdict {
 
     /** A cautious result for when Scout can't see or read the screen. Never green. */
     public static Verdict cannotCheck(String headline, String reason) {
-        return new Verdict(Level.YELLOW, headline, reason,
+        return new Verdict(Level.YELLOW, TrustScore.LIMITED, headline, reason,
                 "Don't pay yet. Ask someone you trust to check it with you.",
                 "", Collections.emptyList(), Source.NONE, "", 0);
     }

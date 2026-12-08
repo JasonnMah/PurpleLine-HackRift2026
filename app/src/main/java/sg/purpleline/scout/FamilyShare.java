@@ -42,11 +42,11 @@ final class FamilyShare {
 
     /** Opens WhatsApp with the message and screenshot. Starts a new task, so it works from the overlay too. */
     static void send(Context context, Bitmap screenshot, Verdict verdict) {
-        String text = FamilyMessage.build(verdict, name(context));
+        Uri image = screenshot == null ? null : saveScreenshot(context, screenshot);
+        String text = FamilyMessage.build(verdict, name(context), image != null);
         Intent share = new Intent(Intent.ACTION_SEND)
                 .putExtra(Intent.EXTRA_TEXT, text)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        Uri image = screenshot == null ? null : saveScreenshot(context, screenshot);
         if (image != null) {
             share.setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, image).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         } else {

@@ -337,9 +337,10 @@ public final class MainActivity extends Activity {
                 runCheck(id, bitmap);
             } catch (IOException | RuntimeException error) {
                 main.post(() -> {
-                    if (id != checkId) return;
-                    closeResults();
-                    Toast.makeText(this, "Scout couldn't open this picture. Choose another one.", Toast.LENGTH_LONG).show();
+                    if (id == checkId && !isDestroyed()) {
+                        showVerdict(null, Verdict.cannotCheck("Scout couldn't open this picture",
+                                "Choose another screenshot and try again."));
+                    }
                 });
             }
         });

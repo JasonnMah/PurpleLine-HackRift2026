@@ -15,6 +15,25 @@ Scout checks for direct requests to pay or move the deal outside the marketplace
 
 The AI check uses Google Gemini. If Gemini can't be reached, Scout reads the screen's text on the phone and does a basic check for requests to pay or chat outside the app. The basic check never shows green. Scout looks for warning signs only. It can't confirm that a seller or product is genuine.
 
+### Overall trust score
+
+The floating Check button and screenshot imports show and read aloud the same 0–100% score alongside the verdict. Gemini extracts visible details. Scout calculates the percentage locally using fixed rules. The percentage describes the evidence on this screen. It has not been calibrated as a probability that a purchase is safe.
+
+The first matching row sets the score. Seller details cannot offset a warning.
+
+| Visible evidence | Overall trust score |
+|---|---|
+| Seller asks to pay or move the deal outside the marketplace | 0% |
+| Both a comparable-price warning and a shop-record warning | 20% |
+| Comparable-price warning alone | 30% |
+| Shop-record warning alone | 35% |
+| Priced listing with no warnings | Start at 50%. Add 20 points for a visible marketplace badge. For a shop rated at least 4.5/5, add 20 points for 10–99 shop ratings or 30 points for 100 or more. |
+| Otherwise, including a blocked screen or basic check with no detected warning | 50%, labelled as the starting point with too little evidence |
+
+Product ratings and units sold appear in the evaluation but do not earn shop-rating points. Identical extracted evidence always gives the same percentage. A different crop or a different reading of the image can change which rules apply.
+
+On 8 December 2026, all 27 Android unit tests passed and the debug APK built. In an emulator with the offline check, importing a test screenshot that said “Please PayNow me directly” showed a red verdict and 0%. Tapping the floating Check button on a screen without readable text showed a yellow verdict and 50%, with the limited-evidence explanation. Testing the score with shoppers and measuring its accuracy on labelled real listings are still open.
+
 ### Set up
 
 1. Copy `.env.example` to `.env` in the repo root and set `GEMINI_API_KEY`. Get a key from Google AI Studio. `.env` is ignored by git.

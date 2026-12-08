@@ -60,13 +60,13 @@ final class LocalCheck {
             }
         }
         if (!flags.isEmpty()) {
-            return new Verdict(Verdict.Level.RED,
+            return new Verdict(Verdict.Level.RED, TrustScore.OFF_PLATFORM,
                     "The seller wants you to pay or chat outside the app",
                     "Scout read: “" + flags.get(0).evidence + "”",
                     "Don't pay. Stay in the app and use its checkout, or leave this seller.",
                     "", flags, Verdict.Source.BASIC, "", 0);
         }
-        return new Verdict(Verdict.Level.YELLOW,
+        return new Verdict(Verdict.Level.YELLOW, TrustScore.LIMITED,
                 "Scout could only do a basic check",
                 "Scout didn't see a request to pay outside the app. It couldn't check the price or the seller.",
                 "Before you pay, check the seller's ratings, and pay only inside the app's checkout.",
