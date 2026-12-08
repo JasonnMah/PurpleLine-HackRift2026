@@ -17,17 +17,17 @@ public class TrustScoreTest {
     }
 
     @Test public void sellerEvidenceUsesInclusiveRatingAndCountThresholds() throws Exception {
-        JSONObject item = listing().put("product_rating", "5 stars (400 ratings)").put("quantity_sold", "2k sold");
+        JSONObject item = listing();
         assertEquals(50, score(item));
         item.put("seller_rating", 4.5).put("seller_rating_count", 9);
         assertEquals(50, score(item));
         assertEquals(70, score(item.put("seller_rating_count", 10)));
         assertEquals(70, score(item.put("seller_rating_count", 99)));
-        assertEquals(80, score(item.put("seller_rating_count", 100)));
-        assertEquals(100, score(item.put("store_badge", "Shopee Mall")));
+        assertEquals(75, score(item.put("seller_rating_count", 100)));
+        assertEquals(95, score(item.put("store_badge", "Shopee Mall")));
         assertEquals(70, score(item.put("seller_rating", 4.49)));
         assertEquals(70, score(item.put("seller_rating", 6)));
-        assertEquals(50, score(item.put("price", "")));
+        assertEquals(70, score(item.put("price", "")));
     }
 
     @Test public void shopSignalsCannotCancelWarnings() throws Exception {
@@ -38,6 +38,68 @@ public class TrustScoreTest {
         assertEquals(35, score(item.put("price_reference", "")));
         assertEquals(0, score(item.put("contact_request", "Order through my Telegram")));
         assertEquals(0, score(item.put("contact_request", "").put("payment_request", "Pay me directly")));
+    }
+
+    @Test public void breakdownShowsActualBonusesAndTheEvidenceThatWasScored() throws Exception {
+        JSONObject item = listing().put("seller_rating", 4.8).put("seller_rating_count", 250)
+                .put("store_badge", "Shopee Mall").put("product_rating", "4.9 stars (507 ratings)")
+                .put("quantity_sold", "1k+ sold");
+        Verdict verdict = VerdictParser.parse(item.toString());
+
+        assertEquals(100, verdict.trustScore.percent);
+        assertEquals("+25 points", row(verdict, "Shop ratings").effect());
+        assertTrue(row(verdict, "Shop ratings").evidence().contains("250 shop ratings"));
+        assertEquals("+20 points", row(verdict, "Marketplace badge").effect());
+        assertEquals("NIL · No comparison", row(verdict, "Price").effect());
+        assertTrue(row(verdict, "Price").evidence().contains("S$129"));
+        assertEquals("+2 points", row(verdict, "Quantity sold").effect());
+        assertEquals("1k+ sold", row(verdict, "Quantity sold").evidence());
+        assertEquals("+3 points", row(verdict, "Item reviews").effect());
+        assertEquals("4.9 stars (507 ratings)", row(verdict, "Item reviews").evidence());
+        assertEquals(verdict.scoreBreakdown, verdict.withSource(Verdict.Source.AI, "Reused", 2).scoreBreakdown);
+    }
+
+    @Test public void listingActivityAddsSmallBonusesWithoutReplacingSellerEvidence() throws Exception {
+        JSONObject item = listing().put("product_rating", "4.9 stars (507 ratings)").put("quantity_sold", "1k+ sold");
+        Verdict activityOnly = VerdictParser.parse(item.toString());
+        assertEquals(55, activityOnly.trustScore.percent);
+        assertEquals(Verdict.Level.YELLOW, activityOnly.level);
+        assertEquals(75, score(item.put("store_badge", "Mall")));
+        assertEquals(0, score(item.put("payment_request", "Pay me directly")));
+
+        JSONObject thresholds = listing().put("product_rating", "4.5 stars (100 ratings)").put("quantity_sold", "1,000 sold");
+        assertEquals(55, score(thresholds));
+        thresholds.put("product_rating", "4.5 stars (99 ratings)").put("quantity_sold", "999+ sold");
+        assertEquals(50, score(thresholds));
+        thresholds.put("product_rating", "1,000 sold").put("quantity_sold", "507 ratings");
+        assertEquals(50, score(thresholds));
+    }
+
+    @Test public void breakdownDistinguishesMissingEvidenceAndWarningOverrides() throws Exception {
+        JSONObject item = listing().put("seller_rating", 4.8).put("seller_rating_count", 250)
+                .put("price_reference", "S$450 at another shop");
+        Verdict priceWarning = VerdictParser.parse(item.toString());
+        assertEquals("-20 points", row(priceWarning, "Price").effect());
+        assertEquals("Warning takes priority", row(priceWarning, "Shop ratings").effect());
+        assertEquals("NIL", row(priceWarning, "Quantity sold").effect());
+
+        Verdict bothWarnings = VerdictParser.parse(item.put("seller_recent", "Joined yesterday").toString());
+        assertEquals(20, bothWarnings.trustScore.percent);
+        assertEquals("Combined warning", row(bothWarnings, "Price").effect());
+        assertEquals("Combined warning", row(bothWarnings, "Shop ratings").effect());
+
+        Verdict offPlatform = VerdictParser.parse(item.put("payment_request", "Pay me directly").toString());
+        assertEquals("Off-platform warning takes priority", row(offPlatform, "Price").effect());
+
+        Verdict limited = VerdictParser.parse(listing().put("price", "").put("store_badge", "Shopee Mall").toString());
+        assertEquals("NIL", row(limited, "Price").effect());
+        assertEquals("+20 points", row(limited, "Marketplace badge").effect());
+        assertEquals("NIL", row(limited, "Shop ratings").effect());
+        assertTrue(VerdictParser.parse("{\"screen_type\":\"checkout\"}").scoreBreakdown.isEmpty());
+    }
+
+    private static ListingEvidence.ScoreRow row(Verdict verdict, String label) {
+        return verdict.scoreBreakdown.stream().filter(row -> row.label().equals(label)).findFirst().orElseThrow();
     }
 
     @Test public void offlineAndUnreadableScreensExplainTheirScore() throws Exception {

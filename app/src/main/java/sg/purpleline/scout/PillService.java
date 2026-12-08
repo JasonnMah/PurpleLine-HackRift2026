@@ -353,7 +353,7 @@ public final class PillService extends Service {
             public void onClose() {
                 closeSheet();
             }
-        }));
+        }, worker));
         speak(verdict);
     }
 

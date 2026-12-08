@@ -33,8 +33,8 @@ final class ListingItem {
                     : "Check that this is the item you wanted.";
         }
         return optionUnclear
-                ? "Open the listing's options, select the one you want, and tap Check again."
-                : "Show the full listing title and selected option, then tap Check again.";
+                ? "Open the listing's options and select the one you want."
+                : "On the product page, show the full listing title and selected option.";
     }
 
     String spokenText() {

@@ -21,33 +21,60 @@ final class TrustScore {
 
     final int percent;
     final String explanation;
+    final int reviewPoints;
+    final int badgePoints;
+    final int itemReviewPoints;
+    final int salesPoints;
 
     private TrustScore(int percent, String explanation) {
-        this.percent = percent;
-        this.explanation = explanation;
+        this(percent, explanation, 0, 0, 0, 0);
     }
 
-    /** Used for priced listings after the existing warning rules have cleared. */
-    static TrustScore listing(String badge, Number shopRating, Number shopRatings) {
+    private TrustScore(int percent, String explanation, int reviewPoints, int badgePoints, int itemReviewPoints,
+                       int salesPoints) {
+        this.percent = percent;
+        this.explanation = explanation;
+        this.reviewPoints = reviewPoints;
+        this.badgePoints = badgePoints;
+        this.itemReviewPoints = itemReviewPoints;
+        this.salesPoints = salesPoints;
+    }
+
+    /** Scores visible listing evidence after the warning rules have cleared. */
+    static TrustScore listing(ListingEvidence listing) {
+        Number shopRating = listing.shopRating();
+        Number shopRatings = listing.shopCount();
         boolean strongReviews = shopRating != null && shopRating.doubleValue() >= 4.5
                 && shopRatings != null && shopRatings.intValue() >= 10;
-        if (badge.isEmpty() && !strongReviews) return LIMITED;
 
-        int points = 50;
+        int badgePoints = listing.badge().isEmpty() ? 0 : 20;
+        int reviewPoints = strongReviews ? (shopRatings.intValue() >= 100 ? 25 : 20) : 0;
+        int itemReviewPoints = listing.hasStrongItemReviews() ? 3 : 0;
+        int salesPoints = listing.hasManySales() ? 2 : 0;
+        int extraPoints = badgePoints + reviewPoints + itemReviewPoints + salesPoints;
+        if (extraPoints == 0) return LIMITED;
+
         StringBuilder why = new StringBuilder("Starts at 50%.");
-        if (!badge.isEmpty()) {
-            points += 20;
-            why.append(" The marketplace shop badge adds 20 points.");
+        if (badgePoints > 0) {
+            why.append(" The marketplace shop badge adds ").append(badgePoints).append(" points.");
         }
-        if (strongReviews) {
-            int reviewPoints = shopRatings.intValue() >= 100 ? 30 : 20;
-            points += reviewPoints;
+        if (reviewPoints > 0) {
             why.append(" The shop's ").append(shopRating).append(" out of 5 from ")
                     .append(shopRatings.intValue()).append(" ratings adds ").append(reviewPoints)
                     .append(" points.");
         }
+        if (itemReviewPoints > 0) {
+            why.append(" The item reviews add ").append(itemReviewPoints).append(" points.");
+        }
+        if (salesPoints > 0) {
+            why.append(" The quantity sold adds ").append(salesPoints).append(" points.");
+        }
+        if (badgePoints == 0 && reviewPoints == 0) {
+            why.append(" Scout still needs stronger shop evidence.");
+        }
         why.append(" A high score can't guarantee a safe purchase.");
-        return new TrustScore(points, why.toString());
+        return new TrustScore(LIMITED.percent + extraPoints, why.toString(), reviewPoints, badgePoints,
+                itemReviewPoints, salesPoints);
     }
 
     String label() {

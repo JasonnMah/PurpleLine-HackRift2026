@@ -13,7 +13,7 @@ On yellow and red, **Ask family to check** opens WhatsApp with the warning and t
 
 For WhatsApp, SMS, email and other messages, Scout looks for phishing signs such as a link to claim a prize the sender says you won, a prize fee, or a request for passwords or one-time codes. It explains the warning using the visible wording and hides links in the result. A giveaway invitation with a link and no stronger warning gets a yellow result with steps to verify the organiser independently.
 
-For shopping, Scout looks for requests to pay or move the deal off the marketplace and checks visible shop and item details. Price warnings need a comparable price visible on the screen.
+For shopping, Scout looks for requests to pay or move the deal off the marketplace and checks visible shop and item details. The screenshot score uses prices visible on the screen. The result can also show a separate online price comparison for a recognisable new product.
 
 The AI check uses Google Gemini. If Gemini can't be reached, Scout reads the text on the phone and looks for direct payment, contact and common prize requests. Scout evaluates the screenshot. It cannot verify the sender or open and check a link's destination.
 
@@ -22,6 +22,14 @@ The AI check uses Google Gemini. If Gemini can't be reached, Scout reads the tex
 **What Scout sees** names the item from the listing and shows a visibly selected option when available. Gemini uses the title, included-items wording and selected option to distinguish an accessory, such as a cover for a JBL Flip 7, from the speaker itself. Both answers close the check result. **I wanted something else** also displays a brief reminder to find the intended item and check it before paying.
 
 If Scout can't tell what the listing includes, it asks the shopper to show the full title or select an option and check again. Item identification requires the AI check. The offline check still looks for off-platform requests in the text.
+
+### Compare online prices
+
+In a listing result with an identifiable new product and one readable price, tap **Compare online prices**. Scout first looks for the same model and variant on the brand's official Singapore site. The initial brand list covers JBL, Sony, Apple and Samsung. One matching official price is enough for a direct comparison, and Scout links to the source.
+
+When Scout cannot confirm an official price, it searches Singapore Google Shopping. It needs comparable offers from at least three sellers to show an average, median and range. A large price difference is a reason to check what the seller will send and whether the seller is authorised. Promotions and differences in condition or options can affect the price.
+
+The known JBL Flip 7 product page can be checked directly. Set **SEARCHAPI_API_KEY** in the ignored **.env** file and rebuild the debug app to enable scoped official-site searches and the market estimate. **Open Google Shopping** is available for manual comparison.
 
 ### Overall trust score
 
@@ -37,12 +45,12 @@ The first matching row sets the score. Seller details cannot offset a warning.
 | Both a comparable-price warning and a shop-record warning | 20% |
 | Comparable-price warning alone | 30% |
 | Shop-record warning alone | 35% |
-| Priced listing with no warnings | Start at 50%. Add 20 points for a visible marketplace badge. For a shop rated at least 4.5/5, add 20 points for 10–99 shop ratings or 30 points for 100 or more. |
+| Listing with no warnings | Start at 50%. Add 20 points for a visible marketplace badge. For a shop rated at least 4.5/5, add 20 points for 10–99 shop ratings or 25 points for 100 or more. Add 3 points for an item rated at least 4.5/5 with at least 100 reviews, and 2 points for at least 1,000 sold. |
 | Otherwise, including a blocked screen or basic check with no detected warning | 50%, labelled as the starting point with too little evidence |
 
-Product ratings and units sold appear in the evaluation but do not earn shop-rating points. Identical extracted evidence always gives the same percentage. A different crop or a different reading of the image can change which rules apply.
+The score breakdown marks evidence Scout could not assess as **NIL**. Those checks contribute no points. For example, a visible price and an item with 4.8 stars from 262 reviews give 53% when no other signals are visible. An unseen shop rating is shown as NIL.
 
-The 50% starting score always appears with a yellow verdict. A higher score can also appear with yellow when shop details are visible but the item or selected option is unclear.
+The 50% starting score appears with a yellow verdict. A higher score can also appear with yellow when the item, selected option, current price or shop still needs checking.
 
 The debug APK built and all 30 Android unit tests passed. On a Huawei running Android 10, Gemini identified a black JBL Flip 7 cover from an imported synthetic listing. Scout showed a yellow 50% result with an explanation of the missing shop evidence. Both item-confirmation buttons worked without changing the score. Earlier offline emulator checks showed red and 0% for a direct PayNow request, and yellow and 50% for an unreadable screen. Testing with shoppers and measuring accuracy on labelled real listings are still open.
 

@@ -65,11 +65,15 @@
       },
       "seller_rating": {
         "type": "number",
-        "description": "Visible shop rating on a five-star scale, 0 to 5. Omit if unavailable. Never use product rating here."
+        "description": "Visible shop rating from 1 to 5, from the seller profile or seller card. Omit when missing, unreadable, or displayed as a zero placeholder. Never use the product rating here."
       },
       "seller_rating_count": {
         "type": "integer",
-        "description": "Visible count of ratings or reviews for this seller. 0 only if shown explicitly. Omit if unavailable. Never use product ratings or quantity sold here."
+        "description": "Visible count of ratings or reviews for this seller. Return 0 only when the seller area explicitly says there are zero or no ratings, and provide the evidence quote. Omit when unavailable. Never use product ratings or quantity sold here."
+      },
+      "seller_rating_count_evidence": {
+        "type": "string",
+        "description": "Exact short quote from the seller profile or seller card showing an explicit zero review count, such as '0 ratings', 'Ratings: 0' or 'No reviews yet'. Leave empty when no such quote is visible. Never use words from the item's review section."
       },
       "seller_recent": {
         "type": "string",
@@ -90,6 +94,18 @@
       "price_reference": {
         "type": "string",
         "description": "Visible much higher comparable price for the same item, option and condition, with currency and context. Leave empty for vouchers, crossed-out prices, ordinary promotions and different variants. Return an empty string if not visible or not applicable."
+      },
+      "price_search_model": {
+        "type": "string",
+        "description": "For an identifiable full product only, copy the exact public brand and model name as shown in the visible item evidence. Include the edition if it is part of the model. Exclude seller names, private details, and advertising phrases. Leave empty if the brand, model, or selected variant is ambiguous. Never supply a model from memory."
+      },
+      "price_search_variant": {
+        "type": "string",
+        "description": "Copy any clearly selected price-defining variant of price_search_model, such as 256GB or Adventure Combo. Omit details already in the model name. Leave empty when the model fully identifies the purchasable item. If a price-defining option is unclear, leave price_search_model empty as well."
+      },
+      "price_search_new": {
+        "type": "boolean",
+        "description": "True only when the pictured full product is clearly offered as new, based on visible condition wording or a standard new-retail offer in a platform's branded store. False for used, refurbished, open-box, ambiguous condition, or non-listing content."
       }
     },
     "required": [
@@ -104,11 +120,15 @@
       "contact_request",
       "seller_name",
       "store_badge",
+      "seller_rating_count_evidence",
       "seller_recent",
       "product_rating",
       "quantity_sold",
       "price",
-      "price_reference"
+      "price_reference",
+      "price_search_model",
+      "price_search_variant",
+      "price_search_new"
     ]
   }
 }

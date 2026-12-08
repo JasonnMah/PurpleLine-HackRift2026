@@ -36,6 +36,8 @@ public final class Verdict {
     public final Level level;
     final TrustScore trustScore;
     final ListingItem item;
+    final List<ListingEvidence.ScoreRow> scoreBreakdown;
+    final PriceComparison.Query priceQuery;
     public final String headline;
     public final String reason;
     public final String nextStep;
@@ -48,14 +50,18 @@ public final class Verdict {
 
     Verdict(Level level, TrustScore trustScore, String headline, String reason, String nextStep, String familyMessage,
                    List<Flag> flags, Source source, String note, long latencyMs) {
-        this(level, trustScore, headline, reason, nextStep, familyMessage, flags, source, note, latencyMs, null);
+        this(level, trustScore, headline, reason, nextStep, familyMessage, flags, source, note, latencyMs,
+                null, List.of(), null);
     }
 
     Verdict(Level level, TrustScore trustScore, String headline, String reason, String nextStep, String familyMessage,
-            List<Flag> flags, Source source, String note, long latencyMs, ListingItem item) {
+            List<Flag> flags, Source source, String note, long latencyMs, ListingItem item,
+            List<ListingEvidence.ScoreRow> scoreBreakdown, PriceComparison.Query priceQuery) {
         this.level = level;
         this.trustScore = trustScore;
         this.item = item;
+        this.scoreBreakdown = scoreBreakdown;
+        this.priceQuery = priceQuery;
         this.headline = headline;
         this.reason = reason;
         this.nextStep = nextStep;
@@ -67,7 +73,8 @@ public final class Verdict {
     }
 
     public Verdict withSource(Source source, String note, long latencyMs) {
-        return new Verdict(level, trustScore, headline, reason, nextStep, familyMessage, flags, source, note, latencyMs, item);
+        return new Verdict(level, trustScore, headline, reason, nextStep, familyMessage, flags, source, note,
+                latencyMs, item, scoreBreakdown, priceQuery);
     }
 
     public String levelLabel() {

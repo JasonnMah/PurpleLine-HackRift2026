@@ -63,12 +63,58 @@ public class ListingAssessmentTest {
         assertEquals(Verdict.Level.YELLOW, verdict.level);
         assertFalse(verdict.reason.contains("unproven"));
         assertTrue(verdict.nextStep.contains("full listing title"));
+        assertTrue(verdict.nextStep.contains("Tap the Check pill again to take a new screenshot."));
+    }
+
+    @Test
+    public void productRatingAndSalesAlonePromptANewScreenshot() throws Exception {
+        JSONObject answer = retailerListing();
+        answer.remove("store_badge");
+        Verdict verdict = VerdictParser.parse(answer.toString());
+
+        assertEquals(Verdict.Level.YELLOW, verdict.level);
+        assertEquals(52, verdict.trustScore.percent);
+        assertTrue(verdict.nextStep.contains("scroll to the shop details"));
+        assertTrue(verdict.spokenText().contains("Tap the Check pill again to take a new screenshot."));
+
+        answer.remove("price");
+        Verdict missingPrice = VerdictParser.parse(answer.toString());
+        assertEquals(Verdict.Level.YELLOW, missingPrice.level);
+        assertEquals(52, missingPrice.trustScore.percent);
+        assertTrue(missingPrice.nextStep.contains("show the price"));
+        assertTrue(missingPrice.nextStep.contains("Tap the Check pill again to take a new screenshot."));
+    }
+
+    @Test
+    public void itemReviewsArePreservedWhenModelFillsMissingShopStatsWithZeros() throws Exception {
+        JSONObject answer = new JSONObject().put("screen_type", "listing")
+                .put("listing_kind", "product").put("listed_item", "Example speaker")
+                .put("item_evidence", "Example speaker").put("price", "S$129")
+                .put("product_rating", "4.8 stars (262 reviews)")
+                .put("seller_rating", 0).put("seller_rating_count", 0);
+        Verdict verdict = VerdictParser.parse(answer.toString());
+
+        assertFalse(verdict.reason.contains("0 out of 5"));
+        assertTrue(verdict.reason.contains("Shop rating: NIL"));
+        assertTrue(verdict.reason.contains("Item rating: 4.8 stars (262 reviews)"));
+        assertTrue(verdict.flags.isEmpty());
+        assertEquals(Verdict.Level.YELLOW, verdict.level);
+        assertEquals(53, verdict.trustScore.percent);
+        assertTrue(verdict.scoreBreakdown.stream().anyMatch(row -> row.label().equals("Shop ratings")
+                && row.effect().equals("NIL") && row.evidence().contains("Rating count: NIL")));
+
+        answer.remove("seller_rating");
+        answer.remove("seller_rating_count");
+        Verdict hiddenShopRatings = VerdictParser.parse(answer.toString());
+        assertEquals(verdict.trustScore.percent, hiddenShopRatings.trustScore.percent);
+        assertEquals(verdict.scoreBreakdown, hiddenShopRatings.scoreBreakdown);
     }
 
     @Test
     public void lowShopRatingsRequireAnExplicitShopCount() throws Exception {
         Verdict verdict = VerdictParser.parse(retailerListing()
-                .put("seller_rating_count", 0).toString());
+                .put("seller_rating", 0).put("seller_rating_count", 0)
+                .put("seller_rating_count_evidence", "0 shop ratings").toString());
         assertEquals(Verdict.Level.YELLOW, verdict.level);
         assertEquals("0 shop ratings", verdict.flags.get(0).evidence);
     }
@@ -108,7 +154,7 @@ public class ListingAssessmentTest {
         Verdict verdict = VerdictParser.parse(answer.toString());
 
         assertEquals(Verdict.Level.YELLOW, verdict.level);
-        assertEquals(50, verdict.trustScore.percent);
+        assertEquals(52, verdict.trustScore.percent);
         assertEquals("Limited shop evidence", verdict.headline);
         assertTrue(verdict.reason.contains("shop rating and rating count"));
         assertTrue(verdict.item.accessory);
@@ -125,7 +171,7 @@ public class ListingAssessmentTest {
                 .put("listed_item", "JBL Flip 7").put("selected_option", "Black case");
         Verdict verdict = VerdictParser.parse(answer.toString());
         assertEquals(Verdict.Level.YELLOW, verdict.level);
-        assertEquals(70, verdict.trustScore.percent);
+        assertEquals(72, verdict.trustScore.percent);
         assertFalse(verdict.item.canConfirm());
         assertEquals("Selected option unclear", verdict.item.title());
         assertTrue(verdict.nextStep.contains("select the one you want"));

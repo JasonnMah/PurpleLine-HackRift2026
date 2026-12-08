@@ -383,7 +383,7 @@ public final class MainActivity extends Activity {
             public void onClose() {
                 closeResults();
             }
-        }), this::closeResults);
+        }, worker), this::closeResults);
         if (!speaker.speak(verdict.spokenText())) {
             Toast.makeText(this, "This phone can't read text aloud.", Toast.LENGTH_SHORT).show();
         }

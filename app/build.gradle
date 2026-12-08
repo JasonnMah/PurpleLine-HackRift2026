@@ -34,6 +34,13 @@ android {
         buildConfigField 'String', 'GEMINI_API_KEY', javaString(envValue('GEMINI_API_KEY', ''))
         buildConfigField 'String', 'GEMINI_MODEL', javaString(envValue('GEMINI_MODEL', 'gemini-3.5-flash-lite'))
         buildConfigField 'String', 'GEMINI_THINKING_LEVEL', javaString(envValue('GEMINI_THINKING_LEVEL', ''))
+        buildConfigField 'String', 'SEARCHAPI_API_KEY', '""'
+    }
+
+    buildTypes {
+        debug {
+            buildConfigField 'String', 'SEARCHAPI_API_KEY', javaString(envValue('SEARCHAPI_API_KEY', ''))
+        }
     }
 
     buildFeatures {
