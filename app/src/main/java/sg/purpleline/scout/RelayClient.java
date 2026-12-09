@@ -1,5 +1,7 @@
 package sg.purpleline.scout;
 
+import android.os.Build;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -89,6 +91,8 @@ final class RelayClient {
             connection.setDoOutput(true);
             connection.setFixedLengthStreamingMode(body.length);
             connection.setRequestProperty("Content-Type", "application/json");
+            connection.setRequestProperty("User-Agent",
+                    "Scout/" + BuildConfig.VERSION_NAME + " (Android " + Build.VERSION.RELEASE + ")");
             try (OutputStream output = connection.getOutputStream()) {
                 output.write(body);
             }

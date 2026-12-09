@@ -115,10 +115,12 @@ public final class MainActivity extends Activity {
                 startPill();
             }
         }), Ui.fullWidth(this, 3));
-        addDivider(controls);
-        scrollSwitch = new Switch(this);
-        controls.addView(switchRow("Auto-scroll screenshots", "Shopee only · up to 3 views", scrollSwitch,
-                this::openScrollingSettings), Ui.fullWidth(this, 0));
+        if (BuildConfig.SCOUT_AUTO_SCROLL) {
+            addDivider(controls);
+            scrollSwitch = new Switch(this);
+            controls.addView(switchRow("Auto-scroll screenshots", "Shopee only · up to 3 views", scrollSwitch,
+                    this::openScrollingSettings), Ui.fullWidth(this, 0));
+        }
         page.addView(controls, Ui.fullWidth(this, 12));
 
         LinearLayout upload = homeCard(Ui.SURFACE);
@@ -299,7 +301,7 @@ public final class MainActivity extends Activity {
     private void refreshPillStatus() {
         if (isDestroyed()) return;
         showSwitchState(pillSwitch, PillService.running);
-        showSwitchState(scrollSwitch, ShopeeScrollService.active() != null);
+        if (scrollSwitch != null) showSwitchState(scrollSwitch, ShopeeScrollService.active() != null);
     }
 
     private void showSwitchState(Switch control, boolean on) {

@@ -69,6 +69,8 @@ Unit tests cover the decision rules. The screenshot benchmark below measures wha
 
 For Render, the root `render.yaml` defines a free Singapore web service. Create the Blueprint from the feature branch and enter `GEMINI_API_KEY` in Render’s secret settings. Build the APK with the service’s HTTPS URL, then attach the signed APK to a GitHub Release. Set `SCOUT_APK_URL` on the relay to the direct release asset link. The root page then gives judges a single link to open and wakes the relay before installation on a free instance.
 
+For a demo APK downloaded in a browser, set `SCOUT_RELAY_URL` to the public relay URL and run `gradlew :app:assembleDemo`. Sign `app/build/outputs/apk/demo/app-demo-unsigned.apk` with the Scout release key. The demo build supports the floating Check button for one screen, screenshot uploads and practice examples. The debug and release builds also support Shopee auto-scroll. The demo APK excludes the Android Accessibility service used for auto-scroll because Google Play Protect can block browser installs of apps that declare that service.
+
 Users can tap **Check** as soon as the app has a reachable relay. The relay accepts up to three JPEG views per check and logs only the route category and status. Its connection, per-minute and daily limits apply per server instance. Use restricted ingress for a demo and enforce shared limits at the ingress if running multiple instances. Configure `SCOUT_RELAY_PER_MINUTE` and `SCOUT_RELAY_PER_DAY` to suit the provider quota.
 
 ### Use
