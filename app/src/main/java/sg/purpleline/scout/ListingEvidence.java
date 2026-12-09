@@ -12,31 +12,51 @@ record ListingEvidence(ListingItem item, String seller, String badge, Number sho
     record ScoreRow(String label, String effect, String evidence) {}
 
     private static final String NIL = "NIL";
+    private static final int UNAVAILABLE = -1;
     private static final double MIN_ITEM_RATING = 4.5;
-    private static final int MIN_ITEM_RATINGS = 100;
-    private static final int MIN_SALES = 1_000;
-    private static final String COUNT = "([0-9]+(?:,[0-9]{3})*(?:\\.[0-9]+)?)\\s*([km])?\\+?";
-    private static final Pattern ITEM_REVIEWS = Pattern.compile(
-            "^(\\d+(?:\\.\\d+)?)\\s*(?:stars?|★|/\\s*5)?\\s*\\(\\s*" + COUNT
-                    + "\\s*(?:ratings?|reviews?)?\\s*\\)$", Pattern.CASE_INSENSITIVE);
-    private static final Pattern SALES = Pattern.compile("^" + COUNT + "\\s+sold$", Pattern.CASE_INSENSITIVE);
+    private static final String COUNT = "([0-9]+(?:,[0-9]{3})*(?:\\.[0-9]+)?)[\\s\\p{Zs}]*([km])?\\+?";
+    private static final String STARS = "([0-9]+(?:\\.[0-9]+)?)\\s*(?:stars?|★|/\\s*5)?";
+    private static final Pattern ITEM_REVIEWS = Pattern.compile(STARS + "\\s*\\(\\s*" + COUNT
+            + "\\s*(?:ratings?|reviews?)?\\s*\\)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern ITEM_REVIEWS_WITH_LABEL = Pattern.compile(STARS
+            + "(?:\\s+|\\s*[·•,]\\s*)(?:(?:from|based on)\\s+)?" + COUNT
+            + "\\s*(?:ratings?|reviews?)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SALES = Pattern.compile(COUNT + "\\s+sold", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SALES_WITH_LABEL_FIRST = Pattern.compile(
+            "sold(?:\\s*:\\s*|\\s+)" + COUNT, Pattern.CASE_INSENSITIVE);
 
-    boolean hasStrongItemReviews() {
-        Matcher match = ITEM_REVIEWS.matcher(itemRating);
-        if (!match.matches()) return false;
+    int itemReviewBonus() {
+        String visible = itemRating.replace('\u00a0', ' ').replace('\u202f', ' ').trim();
+        Matcher match = ITEM_REVIEWS.matcher(visible);
+        if (!match.matches()) {
+            match = ITEM_REVIEWS_WITH_LABEL.matcher(visible);
+            if (!match.matches()) return UNAVAILABLE;
+        }
         double rating = Double.parseDouble(match.group(1));
-        return rating >= MIN_ITEM_RATING && rating <= 5 && count(match.group(2), match.group(3)) >= MIN_ITEM_RATINGS;
+        double ratings = count(match.group(2), match.group(3));
+        if (rating < 1 || rating > 5 || ratings == UNAVAILABLE) return UNAVAILABLE;
+        if (rating < MIN_ITEM_RATING || ratings < 10) return 0;
+        if (ratings >= 100) return 3;
+        return ratings >= 50 ? 2 : 1;
     }
 
-    boolean hasManySales() {
-        Matcher match = SALES.matcher(sold);
-        return match.matches() && count(match.group(1), match.group(2)) >= MIN_SALES;
+    int salesBonus() {
+        String visible = sold.replace('\u00a0', ' ').replace('\u202f', ' ').trim();
+        Matcher match = SALES.matcher(visible);
+        if (!match.matches()) {
+            match = SALES_WITH_LABEL_FIRST.matcher(visible);
+            if (!match.matches()) return UNAVAILABLE;
+        }
+        double units = count(match.group(1), match.group(2));
+        if (units == UNAVAILABLE) return UNAVAILABLE;
+        if (units >= 1_000) return 2;
+        return units >= 100 ? 1 : 0;
     }
 
     private static double count(String digits, String unit) {
         double amount = Double.parseDouble(digits.replace(",", ""));
-        if (unit == null) return amount == Math.floor(amount) ? amount : 0;
-        return amount * (unit.equalsIgnoreCase("k") ? 1_000 : 1_000_000);
+        if (unit != null) amount *= unit.equalsIgnoreCase("k") ? 1_000 : 1_000_000;
+        return Double.isFinite(amount) && (unit != null || amount == Math.floor(amount)) ? amount : UNAVAILABLE;
     }
 
     String summary() {
@@ -55,9 +75,9 @@ record ListingEvidence(ListingItem item, String seller, String badge, Number sho
         return List.of(
                 shopRow(score, warning(flags, "seller_credibility")),
                 priceRow(score, warning(flags, "price_anomaly")),
-                itemSignal("Quantity sold", sold, score.salesPoints, score, "Needs at least 1,000 sold"),
-                itemSignal("Item reviews", itemRating, score.itemReviewPoints, score,
-                        "Needs 4.5 stars or more from at least 100 ratings"),
+                itemSignal("Quantity sold", sold, salesBonus(), score, "Needs at least 100 sold"),
+                itemSignal("Item reviews", itemRating, itemReviewBonus(), score,
+                        "Needs 4.5 stars or more from at least 10 ratings"),
                 new ScoreRow("Marketplace badge", badge.isEmpty() ? NIL : bonus(score.badgePoints, score),
                         badge));
     }
@@ -82,6 +102,9 @@ record ListingEvidence(ListingItem item, String seller, String badge, Number sho
 
     private ScoreRow itemSignal(String label, String value, int points, TrustScore score, String requirement) {
         if (value.isEmpty()) return new ScoreRow(label, NIL, "");
+        if (points == UNAVAILABLE) {
+            return new ScoreRow(label, NIL, value + ". Scout couldn't identify the required figures.");
+        }
         String effect = bonus(points, score);
         String evidence = points == 0 && score.percent >= TrustScore.LIMITED.percent
                 ? value + ". " + requirement + " to add points." : value;

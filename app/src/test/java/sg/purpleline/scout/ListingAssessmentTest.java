@@ -133,6 +133,15 @@ public class ListingAssessmentTest {
     }
 
     @Test
+    public void scrollCaptureDoesNotLowerTheScoreUsingAReferenceFromTheScroll() throws Exception {
+        String extraction = retailerListing().put("price_reference", "S$499 beside a recommended item").toString();
+        Verdict verdict = VerdictParser.parse(extraction, 3);
+        assertEquals("", verdict.listingCapture.evidence().priceReference());
+        assertTrue(verdict.flags.isEmpty());
+        assertEquals(72, verdict.trustScore.percent);
+    }
+
+    @Test
     public void repeatCheckUsesOnlyIdenticalImagesAndExpires() throws Exception {
         LastAiCheck cache = new LastAiCheck();
         byte[] first = {1, 2, 3};

@@ -20,8 +20,10 @@ import java.util.regex.Pattern;
 
 /** Reads product prices from known Singapore brand sites, never from search snippets. */
 final class OfficialPrices {
-    private static final String JBL_FLIP_7_BLACK = "https://www.jbl.com.sg/bluetooth-portables/FLIP-7.html"
-            + "?dwvar_FLIP-7_color=Black-GLOBAL-Current";
+    private static final String JBL_PORTABLES = "https://www.jbl.com.sg/bluetooth-portables/";
+    private static final JblPage FLIP_7 = new JblPage("flip 7",
+            JBL_PORTABLES + "FLIP-7.html?dwvar_FLIP-7_color=Black-GLOBAL-Current", "JBLFLIP7BLK", false);
+    private static final JblPage GO_4 = new JblPage("go 4", JBL_PORTABLES + "GO-4.html", "JBLGO4BLK", true);
     private static final Pattern JSON_LD = Pattern.compile(
             "<script\\b[^>]*\\btype\\s*=\\s*['\"]application/ld\\+json['\"][^>]*>(.*?)</script\\s*>",
             Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
@@ -36,15 +38,16 @@ final class OfficialPrices {
             "(\\d+\\s*(?:GB|TB))\\s*[｜|]\\s*(\\d+\\s*GB)", Pattern.CASE_INSENSITIVE);
     private static final Pattern APPLE_IPHONE_PAGE = Pattern.compile(
             "(/sg/shop/buy-iphone/iphone-[a-z0-9-]+)(?:/.*)?");
-    private static final Pattern STORAGE = Pattern.compile("\\b\\d+\\s*(?:GB|TB)\\b",
-            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CHARACTER_CLASS);
+    private static final Pattern STORAGE = Pattern.compile("\\b\\d+[\\s\\p{Zs}]*(?:GB|TB)\\b",
+            Pattern.CASE_INSENSITIVE);
+    private record JblPage(String model, String url, String sku, boolean requireExplicitBlack) {}
     private record MatchedOffer(PriceComparison.Offer offer, boolean exactOption) {}
 
     private OfficialPrices() {}
 
     private enum Brand {
         JBL("JBL Singapore", "www.jbl.com.sg", "/",
-                "(?:jbl|flip 7)\\b.*"),
+                "(?:jbl|flip 7|go ?4)\\b.*"),
         SONY("Sony Store Singapore", "store.sony.com.sg", "/products/",
                 "(?:sony\\b|wh [0-9]|wf [0-9]).*"),
         APPLE("Apple Singapore", "www.apple.com", "/sg/shop/buy-",
@@ -79,9 +82,15 @@ final class OfficialPrices {
     }
 
     static boolean hasDirectPage(PriceComparison.Query query) {
-        return PriceComparison.normalise(query.model())
-                .matches("(?:jbl )?flip 7(?: portable bluetooth speaker)?(?: black)?")
-                && (query.variant().isEmpty() || "black".equals(PriceComparison.normalise(query.variant())));
+        return directJblPage(query) != null;
+    }
+
+    private static JblPage directJblPage(PriceComparison.Query query) {
+        if (!query.variant().isEmpty() && !"black".equals(PriceComparison.normalise(query.variant()))) return null;
+        String model = PriceComparison.normalise(query.model());
+        if (model.matches("(?:jbl )?flip 7(?: portable bluetooth speaker)?(?: black)?")) return FLIP_7;
+        if (model.matches("(?:jbl )?go ?4(?: (?:ultra )?portable bluetooth speaker)?(?: black)?")) return GO_4;
+        return null;
     }
 
     static PriceComparison.OfficialPrice find(PriceComparison.Query query, boolean canSearch,
@@ -96,8 +105,9 @@ final class OfficialPrices {
         }
         if (brand == null) return null;
         PriceComparison.OfficialPrice reference = null;
-        if (hasDirectPage(query)) {
-            reference = read(query, brand, JBL_FLIP_7_BLACK, fetch);
+        JblPage direct = directJblPage(query);
+        if (direct != null) {
+            reference = read(query, brand, direct.url(), fetch);
             if (reference != null && !reference.referenceOnly()) return reference;
         }
         if (!canSearch) return reference;
@@ -113,7 +123,7 @@ final class OfficialPrices {
                 if (result == null) continue;
                 String link = result.optString("link");
                 if (!brand.accepts(link) || !matchesSearchTitle(query, brand, result.optString("title"))) continue;
-                if (hasDirectPage(query) && link.equals(JBL_FLIP_7_BLACK)) continue;
+                if (direct != null && link.equals(direct.url())) continue;
                 String modelPage = brand == Brand.APPLE ? appleIPhoneModelPage(link) : link;
                 if (visited.add(modelPage)) {
                     PriceComparison.OfficialPrice resultPrice = read(query, brand, modelPage, fetch);
@@ -152,15 +162,20 @@ final class OfficialPrices {
         if (!brand.accepts(url)) return null;
         try {
             String html = fetch.get(url);
-            if (url.equals(JBL_FLIP_7_BLACK) && hasDirectPage(query)) {
+            JblPage direct = directJblPage(query);
+            if (direct != null && url.equals(direct.url())) {
                 Matcher title = JBL_TITLE.matcher(html);
                 Matcher price = JBL_PRICE.matcher(html);
-                if (title.find() && "jbl flip 7".equals(PriceComparison.normalise(title.group(1)))
-                        && html.contains("data-product-id=\"JBLFLIP7BLK\"") && price.find()) {
+                if (title.find() && ("jbl " + direct.model()).equals(PriceComparison.normalise(title.group(1)))
+                        && html.contains("data-product-id=\"" + direct.sku() + "\"") && price.find()) {
                     long cents = PriceComparison.parseCents(price.group(1));
                     if (cents > 0 && !price.find()) {
-                        PriceComparison.Offer offer = new PriceComparison.Offer(brand.label, "JBL Flip 7 (Black)", cents, url);
-                        return new PriceComparison.OfficialPrice(offer, offer, query.referenceOnly());
+                        PriceComparison.Offer offer = new PriceComparison.Offer(brand.label,
+                                title.group(1).trim() + " (Black)", cents, url);
+                        boolean blackSelected = !query.variant().isEmpty()
+                                || PriceComparison.normalise(query.model()).endsWith(" black");
+                        return new PriceComparison.OfficialPrice(offer, offer,
+                                query.referenceOnly() || (direct.requireExplicitBlack() && !blackSelected));
                     }
                 }
             }
@@ -288,9 +303,10 @@ final class OfficialPrices {
         String prefix = brand.name().toLowerCase(Locale.ROOT) + " ";
         if (model.startsWith(prefix)) model = model.substring(prefix.length());
         // Brand sites often shorten their own product title or omit their brand name.
-        if (hasDirectPage(query)) {
+        JblPage direct = brand == Brand.JBL ? directJblPage(query) : null;
+        if (direct != null) {
             if (model.endsWith(" black")) variant = "Black";
-            model = "flip 7";
+            model = direct.model();
         }
         return new PriceComparison.Query(model, variant, query.seller(), query.listingCents(), query.optionUnclear());
     }

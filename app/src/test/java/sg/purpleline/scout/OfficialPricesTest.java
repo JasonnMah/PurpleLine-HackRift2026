@@ -102,6 +102,35 @@ public class OfficialPricesTest {
         assertEquals(47_900, result.officialOffer().cents());
     }
 
+    @Test public void go4UsesTheBrandPageBeforeTheRetailerFallback() throws Exception {
+        String brandPage = "https://www.jbl.com.sg/bluetooth-portables/GO-4.html";
+        String html = "<h1 itemprop=\"name\">JBL Go 4</h1>"
+                + "<span class=\"price-sales\">S$ 89.00</span><div data-product-id=\"JBLGO4BLK\"></div>";
+        List<String> requests = new ArrayList<>();
+        ShoppingSearch.PageFetcher fetch = url -> {
+            requests.add(url);
+            if (brandPage.equals(url)) return html;
+            throw new IOException("Unexpected lookup");
+        };
+
+        PriceComparison reference = ShoppingSearch.compare(new PriceComparison.Query("JBL Go 4", "", "", 3_913),
+                false, fetch);
+        assertEquals(List.of(brandPage), requests);
+        assertNotNull(reference.officialOffer());
+        assertEquals(8_900, reference.officialOffer().cents());
+        assertTrue(reference.officialPrice().referenceOnly());
+        assertFalse(reference.unusuallyLow());
+
+        requests.clear();
+        PriceComparison.Query black = new PriceComparison.Query("JBL Go 4", "Black", "", 3_913);
+        PriceComparison exact = ShoppingSearch.compare(black, true, fetch);
+        assertEquals(List.of(brandPage), requests);
+        assertEquals(56, exact.percentBelowOfficial());
+        assertTrue(exact.unusuallyLow());
+        assertFalse(OfficialPrices.hasDirectPage(new PriceComparison.Query("JBL Go 4", "Red", "", 3_913)));
+        assertNull(ShoppingSearch.compare(black, false, url -> html.replace("JBLGO4BLK", "JBLGO4RED")).officialOffer());
+    }
+
     @Test public void requiresThreeMatchingRetailersWhenOfficialPricesCannotBeVerified() throws Exception {
         PriceComparison.Query query = new PriceComparison.Query("Sony WH-1000XM6", "Black", "Listing Shop", 20_000);
         JSONArray retailerRows = new JSONArray();

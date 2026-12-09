@@ -51,14 +51,14 @@ The first matching row sets the score. Seller details cannot offset a warning.
 | Both a comparable-price warning and a shop-record warning | 20% |
 | Comparable-price warning alone | 30% |
 | Shop-record warning alone | 35% |
-| Listing with no warnings | Start at 50%. Add 20 points for a visible marketplace badge. For a shop rated at least 4.5/5, add 20 points for 10–99 shop ratings or 25 points for 100 or more. Add 3 points for an item rated at least 4.5/5 with at least 100 reviews, and 2 points for at least 1,000 sold. |
-| Otherwise, including a blocked screen or basic check with no detected warning | 50%, labelled as the starting point with too little evidence |
+| Listing with at least one qualifying signal and no warnings | Start at 50%. Add 20 points for a visible marketplace badge. For a shop rated at least 4.5/5, add 20 points for 10–99 shop ratings or 25 points for 100 or more. For an item rated at least 4.5/5, add 1 point for 10–49 ratings, 2 for 50–99, or 3 for 100 or more. Add 1 point for 100–999 sold or 2 for 1,000 or more. |
+| Too little evidence to score, including a blocked screen or an unreadable listing | Overall trust score unavailable |
 
 The score breakdown marks evidence Scout could not assess as **NIL**. Those checks contribute no points. For example, a visible price and an item with 4.8 stars from 262 reviews give 53% when no other signals are visible. An unseen shop rating is shown as NIL.
 
-The 50% starting score appears with a yellow verdict. A higher score can also appear with yellow when the item, selected option, current price or shop still needs checking.
+A listing stays yellow when the item, selected option, current price or shop still needs checking. The online price comparison displays its evidence in a separate card.
 
-The debug APK built and all 30 Android unit tests passed. On a Huawei running Android 10, Gemini identified a black JBL Flip 7 cover from an imported synthetic listing. Scout showed a yellow 50% result with an explanation of the missing shop evidence. Both item-confirmation buttons worked without changing the score. Earlier offline emulator checks showed red and 0% for a direct PayNow request, and yellow and 50% for an unreadable screen. Testing with shoppers and measuring accuracy on labelled real listings are still open.
+Earlier prototype tests included a Huawei running Android 10 and an Android emulator. The phone identified a black JBL Flip 7 cover from an imported synthetic listing and both item-confirmation buttons worked. The emulator showed red for a direct PayNow request and yellow for an unreadable screen. Testing with shoppers and measuring accuracy on labelled real listings are still open.
 
 ### Set up
 

@@ -76,7 +76,7 @@ final class ScamAnalyzer implements AutoCloseable {
                             coverage.isEmpty() ? "Reused the check for this same screen." : coverage + " Reused the same check.",
                             SystemClock.elapsedRealtime() - start);
                 }
-                Verdict verdict = VerdictParser.parse(gemini.check(payload));
+                Verdict verdict = VerdictParser.parse(gemini.check(payload), screens.size());
                 long finished = SystemClock.elapsedRealtime();
                 lastAiCheck.remember(fingerprint, verdict, finished);
                 return verdict.withSource(Verdict.Source.AI, coverage, finished - start);

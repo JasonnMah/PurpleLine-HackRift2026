@@ -208,9 +208,11 @@ final class VerdictPanel {
             PriceComparison.Offer official = officialPrice.reference();
             if (officialPrice.referenceOnly()) {
                 String lowest = PriceComparison.sgd(official.cents());
-                String range = officialPrice.highestCents() == official.cents() ? "from " + lowest
-                        : lowest + " to " + PriceComparison.sgd(officialPrice.highestCents());
-                summary.setText("Official " + official.seller() + " prices: " + range
+                String reference = officialPrice.highestCents() == official.cents()
+                        ? "Official reference price: " + lowest + " from " + official.seller() + "\n" + official.title()
+                        : "Official " + official.seller() + " prices: " + lowest + " to "
+                                + PriceComparison.sgd(officialPrice.highestCents());
+                summary.setText(reference
                         + "\nShow the selected option and listing price for an exact comparison.");
             } else {
                 long percent = comparison.percentBelowOfficial();

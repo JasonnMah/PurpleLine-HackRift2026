@@ -3,7 +3,7 @@ package sg.purpleline.scout;
 /** Fixed overall transaction score based only on signals visible in this check. */
 final class TrustScore {
     static final TrustScore LIMITED = new TrustScore(50,
-            "50% is the starting point. Scout has too little evidence to judge this screen.");
+            "Scout has too little evidence to give this screen a trust score.");
     static final TrustScore PHISHING = new TrustScore(0,
             "The message asks you to do something that could expose your money or personal details.");
     static final TrustScore GIVEAWAY = new TrustScore(30,
@@ -23,21 +23,16 @@ final class TrustScore {
     final String explanation;
     final int reviewPoints;
     final int badgePoints;
-    final int itemReviewPoints;
-    final int salesPoints;
 
     private TrustScore(int percent, String explanation) {
-        this(percent, explanation, 0, 0, 0, 0);
+        this(percent, explanation, 0, 0);
     }
 
-    private TrustScore(int percent, String explanation, int reviewPoints, int badgePoints, int itemReviewPoints,
-                       int salesPoints) {
+    private TrustScore(int percent, String explanation, int reviewPoints, int badgePoints) {
         this.percent = percent;
         this.explanation = explanation;
         this.reviewPoints = reviewPoints;
         this.badgePoints = badgePoints;
-        this.itemReviewPoints = itemReviewPoints;
-        this.salesPoints = salesPoints;
     }
 
     /** Scores visible listing evidence after the warning rules have cleared. */
@@ -49,8 +44,8 @@ final class TrustScore {
 
         int badgePoints = listing.badge().isEmpty() ? 0 : 20;
         int reviewPoints = strongReviews ? (shopRatings.intValue() >= 100 ? 25 : 20) : 0;
-        int itemReviewPoints = listing.hasStrongItemReviews() ? 3 : 0;
-        int salesPoints = listing.hasManySales() ? 2 : 0;
+        int itemReviewPoints = Math.max(0, listing.itemReviewBonus());
+        int salesPoints = Math.max(0, listing.salesBonus());
         int extraPoints = badgePoints + reviewPoints + itemReviewPoints + salesPoints;
         if (extraPoints == 0) return LIMITED;
 
@@ -73,11 +68,10 @@ final class TrustScore {
             why.append(" Scout still needs stronger shop evidence.");
         }
         why.append(" A high score can't guarantee a safe purchase.");
-        return new TrustScore(LIMITED.percent + extraPoints, why.toString(), reviewPoints, badgePoints,
-                itemReviewPoints, salesPoints);
+        return new TrustScore(LIMITED.percent + extraPoints, why.toString(), reviewPoints, badgePoints);
     }
 
     String label() {
-        return "Overall trust score " + percent + "%";
+        return this == LIMITED ? "Overall trust score unavailable" : "Overall trust score " + percent + "%";
     }
 }

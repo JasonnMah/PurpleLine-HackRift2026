@@ -1,6 +1,7 @@
 package sg.purpleline.scout;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.json.JSONObject;
@@ -70,9 +71,43 @@ public class TrustScoreTest {
         JSONObject thresholds = listing().put("product_rating", "4.5 stars (100 ratings)").put("quantity_sold", "1,000 sold");
         assertEquals(55, score(thresholds));
         thresholds.put("product_rating", "4.5 stars (99 ratings)").put("quantity_sold", "999+ sold");
-        assertEquals(50, score(thresholds));
+        assertEquals(53, score(thresholds));
         thresholds.put("product_rating", "1,000 sold").put("quantity_sold", "507 ratings");
         assertEquals(50, score(thresholds));
+    }
+
+    @Test public void listingWithOnlyAPriceShowsInsufficientEvidenceInsteadOfFiftyPercent() throws Exception {
+        JSONObject item = listing().put("listing_kind", "product").put("listed_item", "JBL Go 4")
+                .put("item_evidence", "JBL Go 4").put("price", "S$39.13");
+        Verdict verdict = VerdictParser.parse(item.toString());
+        assertEquals(Verdict.Level.YELLOW, verdict.level);
+        assertEquals("Overall trust score unavailable", verdict.trustScore.label());
+        assertEquals("NIL", row(verdict, "Shop ratings").effect());
+        assertTrue(verdict.nextStep.contains("Tap the Check pill again"));
+        assertFalse(verdict.spokenText().contains("50%"));
+    }
+
+    @Test public void activityUsesSeparateTiersAndIgnoresAmbiguousCounts() throws Exception {
+        JSONObject item = listing().put("product_rating", "4.8 stars from 262 reviews")
+                .put("quantity_sold", "Sold: 1.2K+");
+        Verdict verdict = VerdictParser.parse(item.toString());
+        assertEquals("+3 points", row(verdict, "Item reviews").effect());
+        assertEquals("+2 points", row(verdict, "Quantity sold").effect());
+        assertEquals("NIL", row(verdict, "Shop ratings").effect());
+
+        item.put("product_rating", "4.8/5 (10)").put("quantity_sold", "100 sold");
+        assertEquals(52, score(item));
+        item.put("product_rating", "4.8/5 (50)").put("quantity_sold", "99 sold");
+        assertEquals(52, score(item));
+        item.put("product_rating", "4.8/5 (9)");
+        assertEquals("0 points", row(VerdictParser.parse(item.toString()), "Item reviews").effect());
+        item.put("product_rating", "4.4/5 (262)");
+        assertEquals("0 points", row(VerdictParser.parse(item.toString()), "Item reviews").effect());
+
+        item.put("product_rating", "4.8 stars").put("quantity_sold", "4.8K sold. 8 sold");
+        verdict = VerdictParser.parse(item.toString());
+        assertEquals("NIL", row(verdict, "Item reviews").effect());
+        assertEquals("NIL", row(verdict, "Quantity sold").effect());
     }
 
     @Test public void breakdownDistinguishesMissingEvidenceAndWarningOverrides() throws Exception {

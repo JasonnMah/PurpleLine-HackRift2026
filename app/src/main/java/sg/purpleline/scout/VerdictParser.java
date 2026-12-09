@@ -43,6 +43,10 @@ final class VerdictParser {
     }
 
     static Verdict parse(String modelText) throws JSONException {
+        return parse(modelText, 1);
+    }
+
+    static Verdict parse(String modelText, int imageCount) throws JSONException {
         JSONObject answer = new JSONObject(stripFences(modelText));
         String screen = string(answer, "screen_type");
         String phishing = string(answer, "phishing_request");
@@ -62,7 +66,8 @@ final class VerdictParser {
         if (!shopProfile && !"listing".equals(screen)) {
             return assessShopping(screen, null, payment, contact, "");
         }
-        ListingCapture capture = new ListingCapture(listingEvidence(answer), string(answer, "listing_title"),
+        String priceReference = imageCount == 1 && !shopProfile ? fact(answer, "price_reference") : "";
+        ListingCapture capture = new ListingCapture(listingEvidence(answer, priceReference), string(answer, "listing_title"),
                 fact(answer, "marketplace"), fact(answer, "selected_option"), payment, contact,
                 fact(answer, "seller_recent"), shopProfile);
         return assessShopping(screen, capture.evidence(), payment, contact, capture.recent()).withListingCapture(capture);
@@ -175,7 +180,7 @@ final class VerdictParser {
         return "Close this result. " + whatToShow + " Tap the Check pill again to take a new screenshot.";
     }
 
-    private static ListingEvidence listingEvidence(JSONObject answer) {
+    private static ListingEvidence listingEvidence(JSONObject answer, String priceReference) {
         ListingItem item = new ListingItem(fact(answer, "listing_kind"), fact(answer, "listed_item"),
                 fact(answer, "selected_option"), fact(answer, "item_evidence"));
         String seller = fact(answer, "seller_name");
@@ -192,7 +197,7 @@ final class VerdictParser {
         }
         return new ListingEvidence(item, seller, fact(answer, "store_badge"),
                 shopRating, shopCount, fact(answer, "product_rating"), fact(answer, "quantity_sold"), price,
-                fact(answer, "price_reference"), priceQuery);
+                priceReference, priceQuery);
     }
 
     private static Verdict result(Verdict.Level level, TrustScore trustScore, String headline, String reason, String next,
