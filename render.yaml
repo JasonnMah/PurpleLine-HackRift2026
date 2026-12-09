@@ -12,5 +12,7 @@ services:
     envVars:
       - key: SCOUT_RELAY_HOST
         value: "0.0.0.0"
+      - key: SCOUT_APK_URL
+        value: "https://github.com/JasonnMah/PurpleLine-HackRift2026/releases/download/hackrift-2026-demo/Scout.apk"
       - key: GEMINI_API_KEY
         sync: false
