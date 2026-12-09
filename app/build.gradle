@@ -30,16 +30,22 @@ android {
         applicationId 'sg.purpleline.scout'
         minSdk 26
         targetSdk 34
-        versionCode 2
-        versionName '2.0'
+        versionCode 3
+        versionName '2.1'
 
         buildConfigField 'String', 'SCOUT_RELAY_URL', javaString(envValue('SCOUT_RELAY_URL', ''))
         buildConfigField 'boolean', 'SCOUT_PRICE_SEARCH', String.valueOf(envValue('SCOUT_PRICE_SEARCH', 'false').toBoolean())
+        buildConfigField 'boolean', 'SCOUT_AUTO_SCROLL', 'true'
     }
 
     buildTypes {
         debug {
             buildConfigField 'String', 'SCOUT_RELAY_URL', javaString(envValue('SCOUT_RELAY_URL', 'http://127.0.0.1:8787'))
+        }
+        demo {
+            initWith release
+            versionNameSuffix '-demo'
+            buildConfigField 'boolean', 'SCOUT_AUTO_SCROLL', 'false'
         }
     }
 
