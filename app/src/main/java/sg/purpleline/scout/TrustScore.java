@@ -13,11 +13,11 @@ final class TrustScore {
     static final TrustScore OFF_PLATFORM = new TrustScore(0,
             "A request to pay or move the deal outside the marketplace overrides shop ratings.");
     static final TrustScore PRICE_AND_SHOP = new TrustScore(20,
-            "Both the price difference and the shop's record lower the score.");
+            "The comparable price and the shop's low rating both need checking.");
     static final TrustScore PRICE = new TrustScore(30,
             "The same item is shown at a much higher price elsewhere on this screen.");
     static final TrustScore SHOP = new TrustScore(35,
-            "The shop's rating, review count or age raises a concern.");
+            "The shop has a low average across enough ratings to raise a concern.");
 
     final int percent;
     final String explanation;
@@ -44,10 +44,11 @@ final class TrustScore {
     static TrustScore listing(ListingEvidence listing) {
         Number shopRating = listing.shopRating();
         Number shopRatings = listing.shopCount();
-        boolean strongReviews = shopRating != null && shopRating.doubleValue() >= 4.5
-                && shopRatings != null && shopRatings.intValue() >= 10;
+        boolean canScoreShop = listing.item().canConfirm() && listing.hasClearPrice() && !listing.seller().isEmpty();
+        boolean strongReviews = canScoreShop && listing.hasShopHistory()
+                && shopRating != null && shopRating.doubleValue() >= 4.5;
 
-        int badgePoints = listing.badge().isEmpty() ? 0 : 20;
+        int badgePoints = canScoreShop && !listing.badge().isEmpty() ? 15 : 0;
         int reviewPoints = strongReviews ? (shopRatings.intValue() >= 100 ? 25 : 20) : 0;
         int itemReviewPoints = listing.hasStrongItemReviews() ? 3 : 0;
         int salesPoints = listing.hasManySales() ? 2 : 0;
@@ -70,7 +71,7 @@ final class TrustScore {
             why.append(" The quantity sold adds ").append(salesPoints).append(" points.");
         }
         if (badgePoints == 0 && reviewPoints == 0) {
-            why.append(" Scout still needs stronger shop evidence.");
+            why.append(" Scout still needs enough details about this offer and shop.");
         }
         why.append(" A high score can't guarantee a safe purchase.");
         return new TrustScore(LIMITED.percent + extraPoints, why.toString(), reviewPoints, badgePoints,
@@ -78,6 +79,6 @@ final class TrustScore {
     }
 
     String label() {
-        return "Overall trust score " + percent + "%";
+        return "Trust score " + percent + "%";
     }
 }

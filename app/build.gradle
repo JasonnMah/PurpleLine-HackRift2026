@@ -2,7 +2,7 @@ plugins {
     id 'com.android.application'
 }
 
-// Reads KEY=value pairs from the repo's .env file. The file is ignored by git.
+// Only public Android settings come from .env. Provider keys are read by the relay.
 def dotEnv = [:]
 def envFile = rootProject.file('.env')
 if (envFile.isFile()) {
@@ -10,11 +10,13 @@ if (envFile.isFile()) {
         def entry = line.trim()
         if (!entry || entry.startsWith('#') || !entry.contains('=')) return
         def split = entry.indexOf('=')
+        def name = entry.substring(0, split).trim()
+        if (!(name in ['SCOUT_RELAY_URL', 'SCOUT_PRICE_SEARCH'])) return
         def value = entry.substring(split + 1).trim()
         if (value.length() >= 2 && (value[0] == '"' || value[0] == "'") && value[-1] == value[0]) {
             value = value.substring(1, value.length() - 1)
         }
-        dotEnv[entry.substring(0, split).trim()] = value
+        dotEnv[name] = value
     }
 }
 def envValue = { String name, String fallback -> (dotEnv[name] ?: System.getenv(name) ?: fallback).toString() }
@@ -31,15 +33,13 @@ android {
         versionCode 2
         versionName '2.0'
 
-        buildConfigField 'String', 'GEMINI_API_KEY', javaString(envValue('GEMINI_API_KEY', ''))
-        buildConfigField 'String', 'GEMINI_MODEL', javaString(envValue('GEMINI_MODEL', 'gemini-3.5-flash-lite'))
-        buildConfigField 'String', 'GEMINI_THINKING_LEVEL', javaString(envValue('GEMINI_THINKING_LEVEL', ''))
-        buildConfigField 'String', 'SEARCHAPI_API_KEY', '""'
+        buildConfigField 'String', 'SCOUT_RELAY_URL', javaString(envValue('SCOUT_RELAY_URL', ''))
+        buildConfigField 'boolean', 'SCOUT_PRICE_SEARCH', String.valueOf(envValue('SCOUT_PRICE_SEARCH', 'false').toBoolean())
     }
 
     buildTypes {
         debug {
-            buildConfigField 'String', 'SEARCHAPI_API_KEY', javaString(envValue('SEARCHAPI_API_KEY', ''))
+            buildConfigField 'String', 'SCOUT_RELAY_URL', javaString(envValue('SCOUT_RELAY_URL', 'http://127.0.0.1:8787'))
         }
     }
 

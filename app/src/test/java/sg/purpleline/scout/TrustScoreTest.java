@@ -9,6 +9,8 @@ import org.junit.Test;
 public class TrustScoreTest {
     private static JSONObject listing() throws Exception {
         return new JSONObject().put("screen_type", "listing").put("price", "S$129")
+                .put("listing_kind", "product").put("listed_item", "JBL Flip 7 speaker")
+                .put("item_evidence", "JBL Flip 7 Portable Bluetooth Speaker")
                 .put("seller_name", "Gain City");
     }
 
@@ -24,17 +26,17 @@ public class TrustScoreTest {
         assertEquals(70, score(item.put("seller_rating_count", 10)));
         assertEquals(70, score(item.put("seller_rating_count", 99)));
         assertEquals(75, score(item.put("seller_rating_count", 100)));
-        assertEquals(95, score(item.put("store_badge", "Shopee Mall")));
-        assertEquals(70, score(item.put("seller_rating", 4.49)));
-        assertEquals(70, score(item.put("seller_rating", 6)));
-        assertEquals(70, score(item.put("price", "")));
+        assertEquals(90, score(item.put("store_badge", "Shopee Mall")));
+        assertEquals(65, score(item.put("seller_rating", 4.49)));
+        assertEquals(65, score(item.put("seller_rating", 6)));
+        assertEquals(50, score(item.put("price", "")));
     }
 
     @Test public void shopSignalsCannotCancelWarnings() throws Exception {
         JSONObject item = listing().put("store_badge", "Shopee Mall")
                 .put("seller_rating", 4.9).put("seller_rating_count", 200);
-        assertEquals(30, score(item.put("price_reference", "S$450 at another shop")));
-        assertEquals(20, score(item.put("seller_recent", "Joined yesterday")));
+        assertEquals(30, score(item.put("price_reference", "S$450")));
+        assertEquals(20, score(item.put("seller_rating", 2.5)));
         assertEquals(35, score(item.put("price_reference", "")));
         assertEquals(0, score(item.put("contact_request", "Order through my Telegram")));
         assertEquals(0, score(item.put("contact_request", "").put("payment_request", "Pay me directly")));
@@ -46,10 +48,10 @@ public class TrustScoreTest {
                 .put("quantity_sold", "1k+ sold");
         Verdict verdict = VerdictParser.parse(item.toString());
 
-        assertEquals(100, verdict.trustScore.percent);
+        assertEquals(95, verdict.trustScore.percent);
         assertEquals("+25 points", row(verdict, "Shop ratings").effect());
         assertTrue(row(verdict, "Shop ratings").evidence().contains("250 shop ratings"));
-        assertEquals("+20 points", row(verdict, "Marketplace badge").effect());
+        assertEquals("+15 points", row(verdict, "Marketplace badge").effect());
         assertEquals("NIL · No comparison", row(verdict, "Price").effect());
         assertTrue(row(verdict, "Price").evidence().contains("S$129"));
         assertEquals("+2 points", row(verdict, "Quantity sold").effect());
@@ -64,7 +66,7 @@ public class TrustScoreTest {
         Verdict activityOnly = VerdictParser.parse(item.toString());
         assertEquals(55, activityOnly.trustScore.percent);
         assertEquals(Verdict.Level.YELLOW, activityOnly.level);
-        assertEquals(75, score(item.put("store_badge", "Mall")));
+        assertEquals(70, score(item.put("store_badge", "Shopee Mall")));
         assertEquals(0, score(item.put("payment_request", "Pay me directly")));
 
         JSONObject thresholds = listing().put("product_rating", "4.5 stars (100 ratings)").put("quantity_sold", "1,000 sold");
@@ -75,15 +77,23 @@ public class TrustScoreTest {
         assertEquals(50, score(thresholds));
     }
 
+    @Test public void equivalentItemReviewFormatsEarnTheSamePoints() throws Exception {
+        JSONObject item = listing().put("quantity_sold", "1.2K sold");
+        for (String reviews : new String[]{"4.9 stars (820 ratings)", "4.90/5 (820 product ratings)",
+                "4.9 from 820 item reviews"}) {
+            assertEquals(reviews, 55, score(item.put("product_rating", reviews)));
+        }
+    }
+
     @Test public void breakdownDistinguishesMissingEvidenceAndWarningOverrides() throws Exception {
         JSONObject item = listing().put("seller_rating", 4.8).put("seller_rating_count", 250)
-                .put("price_reference", "S$450 at another shop");
+                .put("price_reference", "S$450");
         Verdict priceWarning = VerdictParser.parse(item.toString());
         assertEquals("-20 points", row(priceWarning, "Price").effect());
         assertEquals("Warning takes priority", row(priceWarning, "Shop ratings").effect());
         assertEquals("NIL", row(priceWarning, "Quantity sold").effect());
 
-        Verdict bothWarnings = VerdictParser.parse(item.put("seller_recent", "Joined yesterday").toString());
+        Verdict bothWarnings = VerdictParser.parse(item.put("seller_rating", 2.5).toString());
         assertEquals(20, bothWarnings.trustScore.percent);
         assertEquals("Combined warning", row(bothWarnings, "Price").effect());
         assertEquals("Combined warning", row(bothWarnings, "Shop ratings").effect());
@@ -93,7 +103,7 @@ public class TrustScoreTest {
 
         Verdict limited = VerdictParser.parse(listing().put("price", "").put("store_badge", "Shopee Mall").toString());
         assertEquals("NIL", row(limited, "Price").effect());
-        assertEquals("+20 points", row(limited, "Marketplace badge").effect());
+        assertEquals("0 points", row(limited, "Marketplace badge").effect());
         assertEquals("NIL", row(limited, "Shop ratings").effect());
         assertTrue(VerdictParser.parse("{\"screen_type\":\"checkout\"}").scoreBreakdown.isEmpty());
     }
@@ -120,12 +130,13 @@ public class TrustScoreTest {
     @Test public void modelOpinionFieldOrderAndCacheMetadataCannotChangeTheScore() throws Exception {
         JSONObject item = listing().put("store_badge", "Shopee Mall");
         Verdict first = VerdictParser.parse(item.toString());
-        Verdict second = VerdictParser.parse("{\"trust_score\":2,\"store_badge\":\"Shopee Mall\","
-                + "\"price\":\"S$129\",\"seller_name\":\"Gain City\",\"screen_type\":\"listing\"}");
-        assertEquals(70, first.trustScore.percent);
+        Verdict second = VerdictParser.parse("{\"trust_score\":2,\"store_badge\":\"shopee mall\","
+                + "\"price\":\"$129.00\",\"seller_name\":\"Gain City\",\"screen_type\":\"listing\","
+                + "\"listing_kind\":\"product\",\"listed_item\":\"JBL Flip 7 speaker\",\"item_evidence\":\"JBL Flip 7\"}");
+        assertEquals(65, first.trustScore.percent);
         assertEquals(first.trustScore.percent, second.trustScore.percent);
         Verdict cached = second.withSource(Verdict.Source.AI, "Reused", 12);
         assertEquals(first.trustScore.explanation, cached.trustScore.explanation);
-        assertTrue(cached.spokenText().contains("Overall trust score 70%"));
+        assertTrue(cached.spokenText().contains("Trust score 65%"));
     }
 }

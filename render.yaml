@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: scout-purpleline
+    runtime: node
+    region: singapore
+    plan: free
+    rootDir: backend
+    buildCommand: npm test
+    startCommand: npm start
+    autoDeployTrigger: "off"
+    healthCheckPath: /health
+    envVars:
+      - key: SCOUT_RELAY_HOST
+        value: "0.0.0.0"
+      - key: GEMINI_API_KEY
+        sync: false

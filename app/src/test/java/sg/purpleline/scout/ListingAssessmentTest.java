@@ -43,6 +43,71 @@ public class ListingAssessmentTest {
     }
 
     @Test
+    public void establishedRetailerDoesNotNeedAMallBadge() throws Exception {
+        JSONObject answer = retailerListing();
+        answer.remove("store_badge");
+        answer.put("seller_rating", 4.8).put("seller_rating_count", 240);
+        Verdict verdict = VerdictParser.parse(answer.toString());
+        assertEquals(Verdict.Level.GREEN, verdict.level);
+        assertTrue(verdict.flags.isEmpty());
+        assertTrue(verdict.reason.contains("Gain City"));
+        assertTrue(verdict.reason.contains("240"));
+    }
+
+    @Test
+    public void promotionalBadgeAndUnidentifiedShopDoNotEarnSellerCredit() throws Exception {
+        JSONObject answer = retailerListing().put("store_badge", "Official JBL Store");
+        Verdict marketing = VerdictParser.parse(answer.toString());
+        assertEquals(Verdict.Level.YELLOW, marketing.level);
+        assertEquals(52, marketing.trustScore.percent);
+        answer.put("store_badge", "Shopee Mall").remove("seller_name");
+        Verdict unidentified = VerdictParser.parse(answer.toString());
+        assertEquals(Verdict.Level.YELLOW, unidentified.level);
+        assertEquals(52, unidentified.trustScore.percent);
+    }
+
+    @Test
+    public void priceFormattingAndSmallDifferencesDoNotCreateWarnings() throws Exception {
+        JSONObject answer = retailerListing();
+        for (String reference : List.of("$129.00", "SGD 129", "S$99", "S$149", "S$499 before voucher")) {
+            Verdict verdict = VerdictParser.parse(answer.put("price_reference", reference).toString());
+            assertTrue(reference, verdict.flags.isEmpty());
+            assertEquals(reference, Verdict.Level.GREEN, verdict.level);
+        }
+        Verdict largeDifference = VerdictParser.parse(answer.put("price_reference", "S$499").toString());
+        assertEquals(Verdict.Level.YELLOW, largeDifference.level);
+        assertEquals("price_anomaly", largeDifference.flags.get(0).type);
+    }
+
+    @Test
+    public void cheapAccessoryIsComparedOnlyIfTheOfferIsClear() throws Exception {
+        JSONObject answer = retailerListing().put("listing_kind", "option_unclear").put("price", "S$9.90")
+                .put("price_reference", "S$499");
+        Verdict verdict = VerdictParser.parse(answer.toString());
+        assertTrue(verdict.flags.isEmpty());
+        assertTrue(verdict.nextStep.contains("select the one you want"));
+        assertEquals(52, verdict.trustScore.percent);
+
+        answer.put("listing_kind", "product").put("price", "S$9.90 – S$129");
+        Verdict range = VerdictParser.parse(answer.toString());
+        assertTrue(range.flags.isEmpty());
+        assertEquals("Show Scout the price", range.headline);
+        assertEquals(52, range.trustScore.percent);
+    }
+
+    @Test
+    public void fewRatingsMeanLimitedHistoryEvenWhenTheAverageIsLow() throws Exception {
+        JSONObject answer = retailerListing().put("seller_rating", 2.5).put("seller_rating_count", 2)
+                .put("seller_recent", "Joined 3 days ago").put("price_reference", "S$499");
+        answer.remove("store_badge");
+        Verdict verdict = VerdictParser.parse(answer.toString());
+        assertEquals(Verdict.Level.YELLOW, verdict.level);
+        assertEquals(1, verdict.flags.size());
+        assertEquals("price_anomaly", verdict.flags.get(0).type);
+        assertTrue(verdict.reason.contains("2 shop ratings"));
+    }
+
+    @Test
     public void paymentExplanationComesFromTheQuoteAndHasPriority() throws Exception {
         JSONObject answer = retailerListing()
                 .put("payment_request", "PayNow me directly")
@@ -113,23 +178,27 @@ public class ListingAssessmentTest {
     }
 
     @Test
-    public void lowShopRatingsRequireAnExplicitShopCount() throws Exception {
-        Verdict verdict = VerdictParser.parse(retailerListing()
-                .put("seller_rating", 0).put("seller_rating_count", 0)
-                .put("seller_rating_count_evidence", "0 shop ratings").toString());
+    public void zeroShopRatingsNeedAnExplicitQuoteAndMeanLimitedHistory() throws Exception {
+        JSONObject answer = retailerListing().put("seller_rating", 0).put("seller_rating_count", 0)
+                .put("seller_rating_count_evidence", "0 shop ratings");
+        answer.remove("store_badge");
+        Verdict verdict = VerdictParser.parse(answer.toString());
         assertEquals(Verdict.Level.YELLOW, verdict.level);
-        assertEquals("0 shop ratings", verdict.flags.get(0).evidence);
+        assertTrue(verdict.flags.isEmpty());
+        assertTrue(verdict.nextStep.contains("0 shop ratings"));
+        Verdict missingCount = VerdictParser.parse(answer.put("seller_rating_count_evidence", "").toString());
+        assertFalse(missingCount.nextStep.contains("0 shop ratings"));
     }
 
     @Test
     public void aComparablePriceWithWeakSellerEvidenceShowsBothReasons() throws Exception {
         Verdict verdict = VerdictParser.parse(retailerListing()
-                .put("price_reference", "S$499 at another shop")
-                .put("seller_recent", "Joined 3 days ago").toString());
-        assertEquals(Verdict.Level.RED, verdict.level);
+                .put("price_reference", "S$499")
+                .put("seller_rating", 2.5).put("seller_rating_count", 20).toString());
+        assertEquals(Verdict.Level.YELLOW, verdict.level);
         assertTrue(verdict.reason.contains("S$129"));
         assertTrue(verdict.reason.contains("S$499"));
-        assertTrue(verdict.reason.contains("Joined 3 days ago"));
+        assertTrue(verdict.reason.contains("2.5 out of 5 from 20 shop ratings"));
     }
 
     @Test
@@ -141,7 +210,8 @@ public class ListingAssessmentTest {
         Verdict result = VerdictParser.parse(retailerListing().toString());
         assertNull(cache.find(original, 1_000));
         cache.remember(original, result, 1_000);
-        assertEquals(result, cache.find(LastAiCheck.fingerprint(List.of(new byte[]{1, 2, 3}, new byte[]{4, 5})), 1_001));
+        assertEquals(result, cache.find(LastAiCheck.fingerprint(
+                List.of(new byte[]{1, 2, 3}, new byte[]{4, 5})), 1_001));
         assertNull(cache.find(LastAiCheck.fingerprint(List.of(first)), 1_002));
         assertNull(cache.find(LastAiCheck.fingerprint(List.of(second, first)), 1_002));
         assertNull(cache.find(LastAiCheck.fingerprint(List.of(first, new byte[]{4, 6})), 1_002));
@@ -177,7 +247,7 @@ public class ListingAssessmentTest {
                 .put("listed_item", "JBL Flip 7").put("selected_option", "Black case");
         Verdict verdict = VerdictParser.parse(answer.toString());
         assertEquals(Verdict.Level.YELLOW, verdict.level);
-        assertEquals(72, verdict.trustScore.percent);
+        assertEquals(52, verdict.trustScore.percent);
         assertFalse(verdict.item.canConfirm());
         assertEquals("Selected option unclear", verdict.item.title());
         assertTrue(verdict.nextStep.contains("select the one you want"));

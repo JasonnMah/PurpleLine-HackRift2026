@@ -11,15 +11,31 @@ record ListingEvidence(ListingItem item, String seller, String badge, Number sho
                        PriceComparison.Query priceQuery) {
     record ScoreRow(String label, String effect, String evidence) {}
 
+    static final int MIN_SHOP_RATINGS = 10;
     private static final String NIL = "NIL";
     private static final double MIN_ITEM_RATING = 4.5;
     private static final int MIN_ITEM_RATINGS = 100;
     private static final int MIN_SALES = 1_000;
     private static final String COUNT = "([0-9]+(?:,[0-9]{3})*(?:\\.[0-9]+)?)\\s*([km])?\\+?";
     private static final Pattern ITEM_REVIEWS = Pattern.compile(
-            "^(\\d+(?:\\.\\d+)?)\\s*(?:stars?|★|/\\s*5)?\\s*\\(\\s*" + COUNT
-                    + "\\s*(?:ratings?|reviews?)?\\s*\\)$", Pattern.CASE_INSENSITIVE);
+            "^(\\d+(?:\\.\\d+)?)\\s*(?:stars?|★|/\\s*5)?\\s*(?:\\(\\s*|from\\s+)" + COUNT
+                    + "\\s*(?:(?:item|product)\\s+)?(?:ratings?|reviews?)?\\s*\\)?$", Pattern.CASE_INSENSITIVE);
     private static final Pattern SALES = Pattern.compile("^" + COUNT + "\\s+sold$", Pattern.CASE_INSENSITIVE);
+
+    boolean hasClearPrice() {
+        return PriceComparison.parseCents(price) > 0;
+    }
+
+    boolean hasShopHistory() {
+        return !seller.isEmpty() && shopCount != null && shopCount.intValue() >= MIN_SHOP_RATINGS;
+    }
+
+    boolean hasUnusuallyLowPrice() {
+        // Apply the same numerical threshold as the independent price comparison.
+        long current = PriceComparison.parseCents(price);
+        long reference = PriceComparison.parseCents(priceReference);
+        return item.canConfirm() && current > 0 && current * 10 <= reference * 7;
+    }
 
     boolean hasStrongItemReviews() {
         Matcher match = ITEM_REVIEWS.matcher(itemRating);

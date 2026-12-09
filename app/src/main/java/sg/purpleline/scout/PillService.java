@@ -314,7 +314,7 @@ public final class PillService extends Service {
         List<Bitmap> screens = new ArrayList<>(MAX_CHECK_SCREENS);
         screens.add(shot);
         ShopeeScrollService scroll = ShopeeScrollService.active();
-        int window = fresh && scroll != null && ScamAnalyzer.hasAiKey() && !Images.looksBlank(shot)
+        int window = fresh && scroll != null && !Images.looksBlank(shot) && analyzer.hasAiService()
                 ? scroll.listingWindow() : ShopeeScrollService.NO_WINDOW;
         if (window == ShopeeScrollService.NO_WINDOW) analyzeFrames(id, screens);
         else captureNextScreen(id, screens, scroll, window);
