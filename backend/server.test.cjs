@@ -87,15 +87,131 @@ test('Check rejects prompt overrides and invalid, excessive or non-JPEG uploads 
 });
 
 test('Check reports quota and availability separately and strips provider errors', async t => {
-    const statuses = [429, 503, 504, 403];
+    let providerStatus;
     const baseUrl = await start(t, {
-        fetcher: async () => Response.json({ error: { message: 'private provider details' } }, { status: statuses.shift() }),
+        sleep: async () => {},
+        fetcher: async () => Response.json({ error: { message: 'private provider details' } }, { status: providerStatus }),
     });
-    for (const [status, error] of [[429, 'quota'], [503, 'unavailable'], [504, 'timeout'], [503, 'unavailable']]) {
+    for (const [status, error] of [[429, 'quota'], [503, 'unavailable'], [504, 'timeout'], [403, 'unavailable']]) {
+        providerStatus = status;
         const result = await check(baseUrl, { images: [image(1)] });
-        assert.equal(result.status, status);
+        assert.equal(result.status, status === 403 ? 503 : status);
         assert.deepEqual(await result.json(), { error });
     }
+});
+
+const busy = () => Response.json({ error: { message: 'high demand' } }, { status: 503 });
+const answer = () => Response.json({ output_text: JSON.stringify(evidence) });
+
+test('A busy Gemini answer is retried once on the same model before the check fails', async t => {
+    const calls = [];
+    const baseUrl = await start(t, {
+        sleep: async () => {},
+        fetcher: async (url, options) => {
+            calls.push(JSON.parse(options.body).model);
+            return calls.length === 1 ? busy() : answer();
+        },
+    });
+    const result = await check(baseUrl, { images: [image(1)] });
+    assert.equal(result.status, 200);
+    assert.deepEqual(await result.json(), evidence);
+    assert.deepEqual(calls, ['gemini-3.5-flash-lite', 'gemini-3.5-flash-lite']);
+});
+
+test('A model that stays busy falls back to the default model without the primary thinking level', async t => {
+    const calls = [];
+    const retried = [];
+    const baseUrl = await start(t, {
+        model: 'gemini-4-hydrogen',
+        thinkingLevel: 'low',
+        sleep: async () => {},
+        log: (route, status) => { if (route === 'check_retry') retried.push(status); },
+        fetcher: async (url, options) => {
+            const body = JSON.parse(options.body);
+            calls.push({ model: body.model, thinking: body.generation_config?.thinking_level });
+            return body.model === 'gemini-4-hydrogen' ? busy() : answer();
+        },
+    });
+    const result = await check(baseUrl, { images: [image(1)] });
+    assert.equal(result.status, 200);
+    assert.deepEqual(await result.json(), evidence);
+    assert.deepEqual(calls, [
+        { model: 'gemini-4-hydrogen', thinking: 'low' },
+        { model: 'gemini-4-hydrogen', thinking: 'low' },
+        { model: 'gemini-3.5-flash-lite', thinking: undefined },
+    ]);
+    assert.deepEqual(retried, [503, 503]);
+});
+
+test('A configured fallback model is used instead of the default', async t => {
+    const calls = [];
+    const baseUrl = await start(t, {
+        model: 'gemini-4-hydrogen',
+        fallbackModel: 'gemini-4-neon',
+        sleep: async () => {},
+        fetcher: async (url, options) => {
+            const model = JSON.parse(options.body).model;
+            calls.push(model);
+            return model === 'gemini-4-neon' ? answer() : busy();
+        },
+    });
+    assert.equal((await check(baseUrl, { images: [image(1)] })).status, 200);
+    assert.equal(calls.at(-1), 'gemini-4-neon');
+});
+
+test('A model out of quota skips the same-model retry and tries the fallback', async t => {
+    const calls = [];
+    const baseUrl = await start(t, {
+        model: 'gemini-4-hydrogen',
+        sleep: async () => {},
+        fetcher: async (url, options) => {
+            const model = JSON.parse(options.body).model;
+            calls.push(model);
+            return model === 'gemini-4-hydrogen' ? Response.json({}, { status: 429 }) : answer();
+        },
+    });
+    assert.equal((await check(baseUrl, { images: [image(1)] })).status, 200);
+    assert.deepEqual(calls, ['gemini-4-hydrogen', 'gemini-3.5-flash-lite']);
+});
+
+test('A rejected key or request is not retried', async t => {
+    let calls = 0;
+    const baseUrl = await start(t, {
+        sleep: async () => {},
+        fetcher: async () => { calls++; return Response.json({}, { status: 403 }); },
+    });
+    const result = await check(baseUrl, { images: [image(1)] });
+    assert.equal(result.status, 503);
+    assert.deepEqual(await result.json(), { error: 'unavailable' });
+    assert.equal(calls, 1);
+});
+
+test('An answer that is not valid evidence is retried', async t => {
+    let calls = 0;
+    const baseUrl = await start(t, {
+        sleep: async () => {},
+        fetcher: async () => {
+            calls++;
+            return calls === 1 ? Response.json({ output_text: 'This looks fine to me.' }) : answer();
+        },
+    });
+    const result = await check(baseUrl, { images: [image(1)] });
+    assert.equal(result.status, 200);
+    assert.deepEqual(await result.json(), evidence);
+    assert.equal(calls, 2);
+});
+
+test('Every attempt fails with a plain unavailable error after three tries', async t => {
+    let calls = 0;
+    const baseUrl = await start(t, {
+        model: 'gemini-4-hydrogen',
+        sleep: async () => {},
+        fetcher: async () => { calls++; return busy(); },
+    });
+    const result = await check(baseUrl, { images: [image(1)] });
+    assert.equal(result.status, 503);
+    assert.deepEqual(await result.json(), { error: 'unavailable' });
+    assert.equal(calls, 3);
 });
 
 test('The relay stops sending requests when its daily demo limit is reached', async t => {

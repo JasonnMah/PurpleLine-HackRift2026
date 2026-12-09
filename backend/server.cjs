@@ -11,11 +11,20 @@ const MAX_PRICE_RESPONSE_BYTES = 2_000_000;
 const SEARCH_ENDPOINT = 'https://www.searchapi.io/api/v1/search';
 const BRAND_SCOPES = ['www.jbl.com.sg/', 'store.sony.com.sg/products/', 'www.apple.com/sg/shop/', 'www.samsung.com/sg/'];
 
+// The whole Gemini check, including retries, must finish before the app gives up (24 s).
+const CHECK_BUDGET_MS = 21_000;
+const ATTEMPT_LIMIT_MS = 11_000;
+const MIN_ATTEMPT_MS = 2_500;
+const RETRY_PAUSE_MS = 600;
+
 class RelayError extends Error {
-    constructor(status, code) {
+    // hint: 'permanent' means retrying can't help (a rejected key or request).
+    // 'switch_model' means the same model won't help but another one might (quota, unknown model).
+    constructor(status, code, hint = '') {
         super(code);
         this.status = status;
         this.code = code;
+        this.hint = hint;
     }
 }
 
@@ -98,13 +107,17 @@ function limiter(perMinute, perDay) {
     };
 }
 
-async function callProvider(fetcher, url, options, maxResponseBytes) {
+async function callProvider(fetcher, url, options, maxResponseBytes, timeoutMs = 18_000) {
     try {
-        const result = await fetcher(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(18_000) });
+        const result = await fetcher(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
         if (!result.ok) {
             if (result.body) await result.body.cancel();
-            if (result.status === 429) throw new RelayError(429, 'quota');
+            if (result.status === 429) throw new RelayError(429, 'quota', 'switch_model');
             if (result.status === 504) throw new RelayError(504, 'timeout');
+            if (result.status === 404) throw new RelayError(503, 'unavailable', 'switch_model');
+            if (result.status === 400 || result.status === 401 || result.status === 403) {
+                throw new RelayError(503, 'unavailable', 'permanent');
+            }
             throw new RelayError(503, 'unavailable');
         }
         return await readJson(result.body, maxResponseBytes);
@@ -113,6 +126,49 @@ async function callProvider(fetcher, url, options, maxResponseBytes) {
         if (error.name === 'TimeoutError' || error.name === 'AbortError') throw new RelayError(504, 'timeout');
         throw new RelayError(503, 'unavailable');
     }
+}
+
+/**
+ * Asks Gemini to read the screenshots. A busy model is common, so a failed attempt is retried once on
+ * the same model after a short pause and then once on the fallback model. Rejected keys or requests
+ * stop at once. Everything must fit in the time budget so the app still gets an answer.
+ */
+async function checkWithFallback({ fetcher, key, images, model, thinkingLevel, fallbackModel, sleep, log }) {
+    const fallbackDiffers = fallbackModel && fallbackModel !== model;
+    const attempts = [
+        { model, thinkingLevel },
+        { model, thinkingLevel },
+        fallbackDiffers ? { model: fallbackModel, thinkingLevel: '' } : { model, thinkingLevel },
+    ];
+    const deadline = Date.now() + CHECK_BUDGET_MS;
+    let last = new RelayError(503, 'unavailable');
+    let skipModel = '';
+    for (let index = 0; index < attempts.length; index++) {
+        const attempt = attempts[index];
+        if (attempt.model === skipModel) continue;
+        if (index > 0 && attempt.model === attempts[index - 1].model) await sleep(RETRY_PAUSE_MS);
+        const remaining = deadline - Date.now();
+        if (remaining < MIN_ATTEMPT_MS) break;
+        try {
+            const result = await callProvider(fetcher, gemini.ENDPOINT, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key, 'Api-Revision': gemini.API_REVISION },
+                body: JSON.stringify(gemini.requestBody(images, attempt.model, attempt.thinkingLevel)),
+            }, MAX_CHECK_RESPONSE_BYTES, Math.min(ATTEMPT_LIMIT_MS, remaining));
+            try {
+                return gemini.evidenceFrom(result);
+            } catch {
+                // An answer that isn't valid evidence is worth another try.
+                throw new RelayError(503, 'unavailable');
+            }
+        } catch (error) {
+            last = error instanceof RelayError ? error : new RelayError(503, 'unavailable');
+            log('check_retry', last.status);
+            if (last.hint === 'permanent') break;
+            if (last.hint === 'switch_model') skipModel = attempt.model;
+        }
+    }
+    throw last;
 }
 
 function shoppingUrl(params) {
@@ -129,8 +185,11 @@ function shoppingUrl(params) {
     return url;
 }
 
-function createRelay({ geminiKey, model = gemini.DEFAULT_MODEL, thinkingLevel = '', searchKey = '', apkUrl = '',
-    perMinute = 12, perDay = 100, fetcher = fetch, log = () => {} }) {
+function createRelay({ geminiKey, model = gemini.DEFAULT_MODEL, thinkingLevel = '', fallbackModel = '',
+    searchKey = '', apkUrl = '', perMinute = 12, perDay = 100, fetcher = fetch, log = () => {},
+    sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
+    // With no fallback configured, a busy primary model falls back to the fastest default model.
+    const backupModel = fallbackModel || gemini.DEFAULT_MODEL;
     const admit = limiter(perMinute, perDay);
     const landing = downloadPage(apkUrl);
     return http.createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, async (request, response) => {
@@ -155,12 +214,9 @@ function createRelay({ geminiKey, model = gemini.DEFAULT_MODEL, thinkingLevel = 
             finishRequest = admit(request.socket.remoteAddress);
             if (check) {
                 const images = await readImages(request);
-                const result = await callProvider(fetcher, gemini.ENDPOINT, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey, 'Api-Revision': gemini.API_REVISION },
-                    body: JSON.stringify(gemini.requestBody(images, model, thinkingLevel)),
-                }, MAX_CHECK_RESPONSE_BYTES);
-                reply(response, 200, gemini.evidenceFrom(result));
+                reply(response, 200, await checkWithFallback({
+                    fetcher, key: geminiKey, images, model, thinkingLevel, fallbackModel: backupModel, sleep, log,
+                }));
             } else {
                 const result = await callProvider(fetcher, shoppingUrl(url.searchParams), {
                     headers: { Authorization: `Bearer ${searchKey}`, Accept: 'application/json' },
@@ -191,6 +247,7 @@ if (require.main === module) {
         geminiKey: (process.env.GEMINI_API_KEY || '').trim(),
         model: process.env.GEMINI_MODEL || gemini.DEFAULT_MODEL,
         thinkingLevel: process.env.GEMINI_THINKING_LEVEL || '',
+        fallbackModel: process.env.GEMINI_FALLBACK_MODEL || '',
         searchKey: (process.env.SEARCHAPI_API_KEY || '').trim(),
         apkUrl: process.env.SCOUT_APK_URL || '',
         perMinute: limit('SCOUT_RELAY_PER_MINUTE', 12),

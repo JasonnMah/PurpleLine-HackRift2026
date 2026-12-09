@@ -101,3 +101,5 @@ The message-check build passed all 34 Android unit tests. A synthetic WhatsApp p
 ### Change the AI check
 
 The prompt and extraction schema are in `backend/scam_check.json`. The relay and benchmark share this file. The app uses `VerdictParser.java` to rank the evidence and compose the verdict, next step, and read-aloud reason. Set `GEMINI_MODEL` and `GEMINI_THINKING_LEVEL` in the relay environment to try other models. The default is `gemini-3.5-flash-lite`.
+
+When Gemini is busy, the relay retries the same model once after a short pause and then tries a fallback model (`GEMINI_FALLBACK_MODEL`, default `gemini-3.5-flash-lite`). A rejected key or request stops at once, and a model that is out of quota goes straight to the fallback. The whole check has a 21-second budget so the app still gets an answer before its own 24-second timeout. Each failed attempt prints `check_retry <status>` in the relay console. If every attempt fails, the app shows its basic offline check and the "Trust score unavailable" label.
