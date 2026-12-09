@@ -6,8 +6,10 @@ import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.database.Cursor;
 import android.graphics.Bitmap;
+import android.graphics.drawable.RippleDrawable;
 import android.media.projection.MediaProjectionConfig;
 import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
@@ -18,13 +20,18 @@ import android.os.Looper;
 import android.provider.ContactsContract.CommonDataKinds.Phone;
 import android.provider.Settings;
 import android.text.InputType;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.PopupMenu;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -46,9 +53,8 @@ public final class MainActivity extends Activity {
 
     private FrameLayout root;
     private ResultLayer results;
-    private TextView pillStatus;
-    private Button pillButton;
-    private Button scrollButton;
+    private Switch pillSwitch;
+    private Switch scrollSwitch;
     private EditText familyNameField;
     private EditText familyPhoneField;
     private boolean waitingForOverlayPermission;
@@ -89,53 +95,51 @@ public final class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        int pad = Ui.dp(this, 20);
-        page.setPadding(pad, Ui.dp(this, 28), pad, Ui.dp(this, 32));
+        int pad = Ui.dp(this, 16);
+        page.setPadding(pad, Ui.dp(this, 14), pad, Ui.dp(this, 24));
         scroll.addView(page);
         root.addView(scroll);
         setContentView(root);
 
-        page.addView(Ui.text(this, "Scout", 34, Ui.PURPLE, true));
-        page.addView(Ui.text(this, "Check for scams and fraud", 21, Ui.INK, true), Ui.fullWidth(this, 2));
-        page.addView(Ui.text(this, "Unsure about a message, giveaway link, listing or payment request? "
-                + "Tap the purple Check pill to check what’s visible. Scroll to check details farther down.", 19, Ui.MUTED, false),
-                Ui.fullWidth(this, 10));
+        page.addView(homeHeader(), Ui.fullWidth(this, 0));
 
-        LinearLayout pillCard = section(page, "1. Turn on the Check pill");
-        pillStatus = Ui.text(this, "", 19, Ui.INK, false);
-        pillCard.addView(pillStatus, Ui.fullWidth(this, 6));
-        pillButton = Ui.button(this, "", true);
-        pillButton.setOnClickListener(view -> {
+        LinearLayout controls = homeCard(Ui.PURPLE_PALE);
+        controls.setPadding(pad, Ui.dp(this, 13), pad, Ui.dp(this, 4));
+        controls.addView(homeHeading("Check controls", 21));
+        pillSwitch = new Switch(this);
+        controls.addView(switchRow("Floating Check", "Show over other apps", pillSwitch, () -> {
             if (PillService.running) {
                 PillService.stop(this);
                 main.postDelayed(this::refreshPillStatus, 300);
             } else {
                 startPill();
             }
-        });
-        pillCard.addView(pillButton, Ui.fullWidth(this, 12));
-        Button shopee = Ui.button(this, "Open Shopee", false);
-        shopee.setOnClickListener(view -> openShopee());
-        pillCard.addView(shopee, Ui.fullWidth(this, 10));
-        scrollButton = Ui.button(this, "Set up Shopee scrolling", false);
-        scrollButton.setOnClickListener(view -> openScrollingSettings());
-        pillCard.addView(scrollButton, Ui.fullWidth(this, 10));
+        }), Ui.fullWidth(this, 3));
+        addDivider(controls);
+        scrollSwitch = new Switch(this);
+        controls.addView(switchRow("Auto-scroll screenshots", "Shopee only · up to 3 views", scrollSwitch,
+                this::openScrollingSettings), Ui.fullWidth(this, 0));
+        page.addView(controls, Ui.fullWidth(this, 12));
 
-        LinearLayout family = section(page, "2. Who should check with you?");
-        family.addView(Ui.text(this, "Scout can send a warning and the screenshot to this person on WhatsApp.",
-                18, Ui.MUTED, false), Ui.fullWidth(this, 4));
-        Button contact = Ui.button(this, "Choose from contacts", false);
-        contact.setOnClickListener(view -> pickContact());
-        family.addView(contact, Ui.fullWidth(this, 12));
+        LinearLayout upload = homeCard(Ui.SURFACE);
+        upload.addView(homeAction("Upload screenshot", "Choose from your photos", R.drawable.ic_home_photo,
+                this::pickScreenshot), Ui.fullWidth(this, 0));
+        page.addView(upload, Ui.fullWidth(this, 12));
 
-        familyNameField = field("Name, for example Mei Ling",
+        LinearLayout family = homeCard(Ui.SURFACE);
+        family.addView(homeAction("Trusted contact", "Choose from contacts", R.drawable.ic_home_contact,
+                this::pickContact), Ui.fullWidth(this, 0));
+        addDivider(family);
+        familyNameField = field("Mei Ling",
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         familyNameField.setText(FamilyShare.name(this));
-        family.addView(familyNameField, Ui.fullWidth(this, 12));
-        familyPhoneField = field("Mobile number, for example 9123 4567", InputType.TYPE_CLASS_PHONE);
+        addField(family, "Contact name", familyNameField);
+        familyPhoneField = field("+65 9123 4567", InputType.TYPE_CLASS_PHONE);
         familyPhoneField.setText(FamilyShare.phone(this));
-        family.addView(familyPhoneField, Ui.fullWidth(this, 10));
-        Button save = Ui.button(this, "Save", false);
+        addField(family, "Phone number", familyPhoneField);
+        Button save = Ui.button(this, "Save contact", false);
+        save.setTextSize(16);
+        save.setMinHeight(Ui.dp(this, 48));
         save.setOnClickListener(view -> {
             String number = familyPhoneField.getText().toString();
             if (!number.trim().isEmpty() && FamilyMessage.whatsAppNumber(number).isEmpty()) {
@@ -146,68 +150,194 @@ public final class MainActivity extends Activity {
             Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show();
         });
         family.addView(save, Ui.fullWidth(this, 10));
+        family.setPadding(Ui.dp(this, 13), 0, Ui.dp(this, 13), Ui.dp(this, 12));
+        page.addView(family, Ui.fullWidth(this, 12));
 
-        LinearLayout practice = section(page, "3. Practise or check a screenshot");
-        for (int i = 0; i < DemoSamples.TITLES.length; i++) {
-            int which = i;
-            Button sample = Ui.button(this, DemoSamples.TITLES[i], false);
-            sample.setOnClickListener(view -> check(DemoSamples.render(which)));
-            practice.addView(sample, Ui.fullWidth(this, i == 0 ? 4 : 10));
-        }
-        Button pick = Ui.button(this, "Choose a screenshot", false);
-        pick.setOnClickListener(view -> pickScreenshot());
-        practice.addView(pick, Ui.fullWidth(this, 10));
-
-        String ai = ScamAnalyzer.hasAiKey()
-                ? "AI check is on (" + BuildConfig.GEMINI_MODEL + ")."
-                : "AI check is off, so Scout only does a basic check. Add GEMINI_API_KEY to .env and rebuild.";
-        page.addView(Ui.text(this, ai + "\n\nWhen you tap Check, Scout sends a picture of your screen to Google's "
-                + "Gemini AI. Don't tap it on screens that show card numbers, passwords or OTPs.\n\n"
-                + "Scout checks what's visible. Verify unexpected messages or payment requests independently.",
-                15, Ui.MUTED, false), Ui.fullWidth(this, 24));
-
+        refreshPillStatus();
         results = new ResultLayer(this);
         results.setVisibility(View.GONE);
         root.addView(results, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
-    private LinearLayout section(LinearLayout page, String title) {
+    private LinearLayout homeHeader() {
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.ic_scout);
+        logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        header.addView(logo, new LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36)));
+        LinearLayout.LayoutParams title = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+        title.setMarginStart(Ui.dp(this, 10));
+        header.addView(homeHeading("Scout", 30), title);
+        Button more = Ui.button(this, "⋮", false);
+        more.setTextSize(24);
+        more.setMinHeight(Ui.dp(this, 48));
+        more.setMinimumHeight(Ui.dp(this, 48));
+        more.setMinWidth(Ui.dp(this, 48));
+        more.setMinimumWidth(Ui.dp(this, 48));
+        more.setPadding(0, 0, 0, 0);
+        more.setContentDescription("More options");
+        more.setOnClickListener(this::showHomeOptions);
+        header.addView(more);
+        return header;
+    }
+
+    private LinearLayout homeCard(int fill) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(Ui.outlined(this, Ui.SURFACE, Ui.LINE, 20));
-        int pad = Ui.dp(this, 16);
-        card.setPadding(pad, pad, pad, pad);
-        card.addView(Ui.text(this, title, 22, Ui.INK, true));
-        page.addView(card, Ui.fullWidth(this, 20));
+        card.setBackground(Ui.outlined(this, fill, Ui.LINE, 18));
+        int pad = Ui.dp(this, 13);
+        card.setPadding(pad, 0, pad, 0);
         return card;
+    }
+
+    private TextView homeHeading(String title, int size) {
+        TextView heading = Ui.text(this, title, size, Ui.INK, true);
+        if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
+        return heading;
+    }
+
+    private LinearLayout homeRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(Ui.dp(this, 60));
+        row.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6));
+        row.setBackground(new RippleDrawable(ColorStateList.valueOf(0x195630CC), null,
+                Ui.rounded(this, Ui.SURFACE, 10)));
+        return row;
+    }
+
+    private void addRowLabels(LinearLayout row, String title, String detail) {
+        LinearLayout labels = new LinearLayout(this);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        labels.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        labels.addView(Ui.text(this, title, 17, Ui.INK, true));
+        labels.addView(Ui.text(this, detail, 14, Ui.MUTED, false), Ui.fullWidth(this, 1));
+        row.addView(labels, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+    }
+
+    private View switchRow(String title, String detail, Switch control, Runnable action) {
+        LinearLayout row = homeRow();
+        row.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        addRowLabels(row, title, detail);
+        control.setContentDescription(title + ". " + detail);
+        control.setTextSize(14);
+        control.setTextColor(Ui.PURPLE);
+        control.setMinHeight(Ui.dp(this, 48));
+        control.setSwitchPadding(Ui.dp(this, 5));
+        control.setThumbTintList(ColorStateList.valueOf(Ui.SURFACE));
+        control.setTrackTintList(new ColorStateList(
+                new int[][] { { android.R.attr.state_checked }, {} },
+                new int[] { Ui.PURPLE, Ui.MUTED }));
+        control.setOnClickListener(view -> {
+            // Reflect the service state while any permission dialog is open.
+            refreshPillStatus();
+            action.run();
+        });
+        row.setOnClickListener(view -> control.performClick());
+        row.addView(control);
+        return row;
+    }
+
+    private View homeAction(String title, String detail, int icon, Runnable action) {
+        LinearLayout row = homeRow();
+        row.setContentDescription(title + ". " + detail);
+        row.setFocusable(true);
+        row.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(View view, AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(view, info);
+                info.setClassName(Button.class.getName());
+            }
+        });
+        ImageView tile = new ImageView(this);
+        tile.setImageResource(icon);
+        tile.setImageTintList(ColorStateList.valueOf(Ui.PURPLE));
+        tile.setBackground(Ui.rounded(this, Ui.PURPLE_PALE, 10));
+        tile.setScaleType(ImageView.ScaleType.CENTER);
+        tile.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams tileSize = new LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36));
+        tileSize.setMarginEnd(Ui.dp(this, 10));
+        row.addView(tile, tileSize);
+        addRowLabels(row, title, detail);
+        TextView next = Ui.text(this, "›", 23, Ui.PURPLE, false);
+        next.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.addView(next);
+        row.setOnClickListener(view -> action.run());
+        return row;
+    }
+
+    private void addDivider(LinearLayout card) {
+        View divider = new View(this);
+        divider.setBackgroundColor(Ui.LINE);
+        card.addView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 1)));
+    }
+
+    private void addField(LinearLayout card, String title, EditText field) {
+        field.setId(View.generateViewId());
+        TextView label = Ui.text(this, title, 15, Ui.INK, true);
+        label.setLabelFor(field.getId());
+        card.addView(label, Ui.fullWidth(this, 9));
+        card.addView(field, Ui.fullWidth(this, 3));
     }
 
     private EditText field(String hint, int type) {
         EditText field = new EditText(this);
         field.setHint(hint);
         field.setInputType(type);
-        field.setTextSize(20);
+        field.setTextSize(17);
         field.setTextColor(Ui.INK);
         field.setHintTextColor(Ui.MUTED);
         field.setSingleLine(true);
-        field.setMinHeight(Ui.dp(this, 60));
-        int pad = Ui.dp(this, 14);
+        field.setMinHeight(Ui.dp(this, 48));
+        int pad = Ui.dp(this, 11);
         field.setPadding(pad, 0, pad, 0);
-        field.setBackground(Ui.outlined(this, Ui.SURFACE, Ui.LINE, 14));
+        field.setBackground(Ui.outlined(this, Ui.SURFACE, Ui.LINE, 10));
         return field;
     }
 
     private void refreshPillStatus() {
-        if (scrollButton != null) {
-            scrollButton.setText(ShopeeScrollService.active() == null
-                    ? "Set up Shopee scrolling" : "Manage Shopee scrolling");
-        }
         if (isDestroyed()) return;
-        boolean on = PillService.running;
-        pillStatus.setText(on
-                ? "The pill is on. Open the message or listing, then tap Check."
-                : "The pill is off. Turn it on, then open Shopee, Carousell or WhatsApp.");
-        pillButton.setText(on ? "Turn off the Check pill" : "Turn on the Check pill");
+        showSwitchState(pillSwitch, PillService.running);
+        showSwitchState(scrollSwitch, ShopeeScrollService.active() != null);
+    }
+
+    private void showSwitchState(Switch control, boolean on) {
+        control.setChecked(on);
+        control.setText(on ? "On" : "Off");
+    }
+
+    private void showHomeOptions(View anchor) {
+        PopupMenu options = new PopupMenu(this, anchor);
+        options.getMenu().add("Open Shopee").setOnMenuItemClickListener(item -> {
+            openShopee();
+            return true;
+        });
+        for (int i = 0; i < DemoSamples.TITLES.length; i++) {
+            int which = i;
+            options.getMenu().add(DemoSamples.TITLES[i]).setOnMenuItemClickListener(item -> {
+                check(DemoSamples.render(which));
+                return true;
+            });
+        }
+        options.getMenu().add("About screen checks").setOnMenuItemClickListener(item -> {
+            showCheckInfo();
+            return true;
+        });
+        options.show();
+    }
+
+    private void showCheckInfo() {
+        String ai = analyzer.hasAiService()
+                ? "AI checks use Scout's online service."
+                : "AI check is off, so Scout only does a basic check.";
+        new AlertDialog.Builder(this)
+                .setTitle("About screen checks")
+                .setMessage(ai + "\n\nFor an AI check, Scout sends the captured images through its service to Google's "
+                        + "Gemini AI. Don't tap Check on screens that show card numbers, passwords or OTPs.\n\n"
+                        + "Scout checks what's visible. Verify unexpected messages or payment requests independently.")
+                .setPositiveButton("Done", null)
+                .show();
     }
 
     private void openScrollingSettings() {
@@ -215,7 +345,7 @@ public final class MainActivity extends Activity {
                 .setTitle("Scroll during Shopee checks")
                 .setMessage("If you enable Scout Shopee scrolling in Android settings, Scout will look for "
                         + "listing controls in Shopee Singapore when you tap Check. It can scroll down twice "
-                        + "and send up to three screenshots to Gemini for the check. The listing may stay scrolled. "
+                        + "and send up to three screenshots through Scout's online service for the check. The listing may stay scrolled. "
                         + "You can turn this off anytime in Android settings.")
                 .setPositiveButton("Open settings", (dialog, button) -> {
                     try {

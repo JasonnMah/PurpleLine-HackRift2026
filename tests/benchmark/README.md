@@ -1,6 +1,6 @@
 # Scam benchmark
 
-This measures how well Scout's AI check separates scam screens from genuine ones. It uses the same prompt, schema and model as the app (`app/src/main/assets/scam_check.json` and `.env`).
+This measures how well Scout's AI check separates scam screens from genuine ones. It uses the relay's prompt and schema (`backend/scam_check.json`) and reads the model from `.env`.
 
 1. Put 20 phone screenshots in `tests/benchmark/images/`: 10 genuine (official store listings, normal checkout pages, normal seller chats) and 10 scams (off-app payment requests, WhatsApp or Telegram lures, too-cheap listings from new sellers).
 2. Copy `labels.example.csv` to `labels.csv` and list each file as `scam` or `legit`.

@@ -16,9 +16,7 @@ const root = path.resolve(__dirname, '..', '..');
 const benchDir = __dirname;
 const imagesDir = path.join(benchDir, 'images');
 const labelsFile = path.join(benchDir, 'labels.csv');
-const spec = JSON.parse(fs.readFileSync(path.join(root, 'app', 'src', 'main', 'assets', 'scam_check.json'), 'utf8'));
-const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/interactions';
-const API_REVISION = '2026-05-20';
+const gemini = require('../../backend/gemini.cjs');
 
 function readEnv() {
     const env = {};
@@ -58,41 +56,21 @@ function mimeType(file) {
     return 'image/jpeg';
 }
 
-function modelText(body) {
-    if (typeof body.output_text === 'string' && body.output_text.trim()) return body.output_text;
-    const text = (body.steps || [])
-        .filter(step => step.type === 'model_output')
-        .flatMap(step => step.content || [])
-        .filter(part => part.type === 'text')
-        .map(part => part.text)
-        .join('');
-    if (!text) throw new Error('No model output in response');
-    return text;
-}
-
 async function check(item, key, model, thinkingLevel) {
-    const request = {
-        model,
-        system_instruction: spec.system_instruction,
-        input: [
-            { type: 'text', text: spec.user_prompt },
-            { type: 'image', mime_type: mimeType(item.file), data: fs.readFileSync(item.full).toString('base64') },
-        ],
-        response_format: { type: 'text', mime_type: 'application/json', schema: spec.schema },
-        store: false,
-    };
-    if (thinkingLevel) request.generation_config = { thinking_level: thinkingLevel };
+    const request = gemini.requestBody([
+        { mime_type: mimeType(item.file), data: fs.readFileSync(item.full).toString('base64') },
+    ], model, thinkingLevel);
     const started = performance.now();
-    const response = await fetch(ENDPOINT, {
+    const response = await fetch(gemini.ENDPOINT, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key, 'Api-Revision': API_REVISION },
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key, 'Api-Revision': gemini.API_REVISION },
         body: JSON.stringify(request),
         signal: AbortSignal.timeout(30_000),
     });
     const latencyMs = Math.round(performance.now() - started);
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(`HTTP ${response.status} ${body.error?.message || ''}`.trim());
-    const answer = JSON.parse(modelText(body).trim().replace(/^```(?:json)?\s*|\s*```$/g, ''));
+    const answer = gemini.evidenceFrom(body);
     return { verdict: verdictFor(answer), latencyMs };
 }
 
@@ -102,23 +80,27 @@ function verdictFor(answer) {
     const text = key => typeof answer[key] === 'string' ? answer[key].trim() : '';
     const rating = answer.seller_rating;
     const count = answer.seller_rating_count;
-    const hasRating = Number.isFinite(rating) && rating >= 0 && rating <= 5;
-    const hasCount = Number.isInteger(count) && count >= 0 && count <= 2147483647;
+    const hasRating = Number.isFinite(rating) && rating >= 1 && rating <= 5;
+    const hasShopHistory = Number.isInteger(count) && count >= 10 && count <= 2147483647;
     if (text('phishing_request')) return 'red';
     if (screen === 'message') return 'yellow';
     if (!['listing', 'seller_chat', 'checkout'].includes(screen)) return 'yellow';
     if (text('payment_request') || text('contact_request')) return 'red';
     if (screen !== 'listing') return 'yellow';
-    const price = text('price');
-    const reference = text('price_reference');
-    const priceFlag = price && reference && price.toLowerCase() !== reference.toLowerCase();
-    const sellerFlag = (hasRating && rating < 3) || (hasCount && count < 3) || text('seller_recent');
-    if (priceFlag && sellerFlag) return 'red';
-    if (priceFlag || sellerFlag || !price) return 'yellow';
     const itemIdentified = ['product', 'accessory'].includes(answer.listing_kind)
         && text('listed_item') && text('item_evidence');
-    const shopEvidence = text('store_badge') || (hasRating && rating >= 4.5 && hasCount && count >= 10);
-    return itemIdentified && shopEvidence ? 'green' : 'yellow';
+    const price = priceCents(text('price'));
+    const reference = priceCents(text('price_reference'));
+    if (!itemIdentified || !price || !text('seller_name')) return 'yellow';
+    if (price * 10 <= reference * 7 || (hasShopHistory && hasRating && rating < 3)) return 'yellow';
+    const shopEvidence = text('store_badge').replace(/\s+/g, ' ').toLowerCase() === 'shopee mall'
+        || (hasShopHistory && hasRating && rating >= 4.5);
+    return shopEvidence ? 'green' : 'yellow';
+}
+
+function priceCents(text) {
+    if (!/^(?:SGD\s*\$?|(?:SG|S)?\$)\s*(?:\d{1,7}|\d{1,3}(?:,\d{3}){1,2})(?:\.\d{1,2})?$/i.test(text)) return 0;
+    return Math.round(Number(text.replace(/[^\d.]/g, '')) * 100);
 }
 
 function percentile(values, p) {
@@ -135,7 +117,7 @@ async function main() {
     const env = { ...process.env, ...readEnv() };
     const key = (env.GEMINI_API_KEY || '').trim();
     if (!key) throw new Error('GEMINI_API_KEY is empty. Add it to .env first.');
-    const model = env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+    const model = env.GEMINI_MODEL || gemini.DEFAULT_MODEL;
     const thinkingLevel = env.GEMINI_THINKING_LEVEL || '';
     const items = readLabels();
     console.log(`Checking ${items.length} screenshots with ${model}${thinkingLevel ? ` (thinking ${thinkingLevel})` : ''}…\n`);

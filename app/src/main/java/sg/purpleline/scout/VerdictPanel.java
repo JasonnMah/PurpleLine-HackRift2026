@@ -9,6 +9,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -16,7 +17,6 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.util.Locale;
 import java.util.concurrent.Executor;
 
 /** The card that shows a verdict. Used by the floating pill and inside the app. */
@@ -54,87 +54,96 @@ final class VerdictPanel {
 
     static View verdict(Context context, Verdict verdict, String familyName, Actions actions, Executor worker,
                         Runnable addShopScreenshot) {
-        LinearLayout card = card(context);
+        LinearLayout panel = new LinearLayout(context);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackground(Ui.rounded(context, Ui.PAPER, 24));
+        int pad = Ui.dp(context, 14);
+        LinearLayout content = new LinearLayout(context);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(pad, pad, pad, Ui.dp(context, 10));
         int strong = Ui.strong(verdict.level);
 
-        TextView badge = Ui.text(context, Ui.symbol(verdict.level) + "  " + verdict.levelLabel(), 22, Color.WHITE, true);
-        badge.setBackground(Ui.rounded(context, strong, 14));
-        int pad = Ui.dp(context, 14);
-        badge.setPadding(pad, pad, pad, pad);
+        TextView badge = Ui.text(context, Ui.symbol(verdict.level) + "  " + verdict.levelLabel(), 20, Color.WHITE, true);
+        badge.setBackground(Ui.rounded(context, strong, 12));
+        badge.setPadding(pad, Ui.dp(context, 8), pad, Ui.dp(context, 8));
         badge.setContentDescription(verdict.levelLabel());
-        card.addView(badge, Ui.fullWidth(context, 0));
+        content.addView(badge, Ui.fullWidth(context, 0));
 
-        card.addView(Ui.text(context, verdict.trustScore.label(), 22, Ui.INK, true), Ui.fullWidth(context, 14));
+        content.addView(Ui.text(context, verdict.trustScore.label(), 19, Ui.INK, true), Ui.fullWidth(context, 8));
         if (!verdict.note.isEmpty()) {
-            card.addView(Ui.text(context, verdict.note, 17, Ui.MUTED, false), Ui.fullWidth(context, 8));
+            content.addView(Ui.text(context, verdict.note, 14, Ui.MUTED, false), Ui.fullWidth(context, 2));
         }
         if (addShopScreenshot != null) {
-            Button add = Ui.button(context, "Add shop screenshot", false);
+            Button add = compactButton(context, "Add shop screenshot", false);
             add.setOnClickListener(view -> addShopScreenshot.run());
-            card.addView(add, Ui.fullWidth(context, 12));
+            content.addView(add, Ui.fullWidth(context, 10));
         }
         if (verdict.item != null && verdict.level != Verdict.Level.RED) {
-            card.addView(itemConfirmation(context, verdict.item, pad, actions::onClose), Ui.fullWidth(context, 12));
-        }
-        card.addView(Ui.text(context, verdict.headline, 26, Ui.INK, true), Ui.fullWidth(context, 16));
-        card.addView(Ui.text(context, verdict.reason, 20, Ui.INK, false), Ui.fullWidth(context, 8));
-
-        boolean hasMoreEvidence = verdict.flags.stream().anyMatch(flag -> !verdict.reason.contains(flag.evidence));
-        if (hasMoreEvidence) {
-            card.addView(Ui.text(context, "Other warning signs", 19, Ui.INK, true), Ui.fullWidth(context, 16));
-            for (Verdict.Flag flag : verdict.flags) {
-                if (verdict.reason.contains(flag.evidence)) continue;
-                LinearLayout row = new LinearLayout(context);
-                row.setOrientation(LinearLayout.VERTICAL);
-                row.setBackground(Ui.outlined(context, Ui.SURFACE, Ui.LINE, 12));
-                row.setPadding(pad, pad * 3 / 4, pad, pad * 3 / 4);
-                row.addView(Ui.text(context, "•  " + flag.label(), 18, strong, true));
-                row.addView(Ui.text(context, flag.type.startsWith("off_platform") ? "“" + flag.evidence + "”" : flag.evidence, 18, Ui.MUTED, false), Ui.fullWidth(context, 4));
-                card.addView(row, Ui.fullWidth(context, 8));
-            }
+            content.addView(itemConfirmation(context, verdict.item, actions::onClose), Ui.fullWidth(context, 10));
         }
 
         LinearLayout next = new LinearLayout(context);
         next.setOrientation(LinearLayout.VERTICAL);
-        next.setBackground(Ui.rounded(context, Ui.pale(verdict.level), 14));
-        next.setPadding(pad, pad, pad, pad);
-        next.addView(Ui.text(context, "What to do", 19, strong, true));
-        next.addView(Ui.text(context, verdict.nextStep, 20, Ui.INK, false), Ui.fullWidth(context, 4));
-        card.addView(next, Ui.fullWidth(context, 16));
-
-        if (verdict.item != null && verdict.level == Verdict.Level.RED) {
-            card.addView(itemConfirmation(context, verdict.item, pad, actions::onClose), Ui.fullWidth(context, 12));
+        next.setBackground(Ui.rounded(context, Ui.pale(verdict.level), 12));
+        int sectionPad = Ui.dp(context, 11);
+        next.setPadding(sectionPad, sectionPad, sectionPad, sectionPad);
+        next.addView(Ui.text(context, "What to do", 17, strong, true));
+        next.addView(Ui.text(context, verdict.nextStep, 17, Ui.INK, false), Ui.fullWidth(context, 3));
+        if (verdict.level != Verdict.Level.GREEN) {
+            if (verdict.item == null || verdict.flags.isEmpty()) {
+                next.addView(Ui.text(context, verdict.headline, 15, Ui.INK, true), Ui.fullWidth(context, 7));
+            }
+            if (verdict.item == null || !verdict.flags.isEmpty()) {
+                next.addView(Ui.text(context, verdict.reason, 15, Ui.MUTED, false), Ui.fullWidth(context, 5));
+            }
+            for (Verdict.Flag flag : verdict.flags) {
+                if (verdict.reason.contains(flag.evidence)) continue;
+                next.addView(Ui.text(context, flag.label() + " · " + flag.evidence, 15, Ui.MUTED, false),
+                        Ui.fullWidth(context, 4));
+            }
         }
+        content.addView(next, Ui.fullWidth(context, 10));
         if (verdict.level != Verdict.Level.RED && verdict.priceQuery != null) {
-            card.addView(priceComparison(context, verdict.priceQuery, actions::onClose, worker, pad),
-                    Ui.fullWidth(context, 12));
+            content.addView(priceComparison(context, verdict.priceQuery, actions::onClose, worker, sectionPad),
+                    Ui.fullWidth(context, 10));
         } else if (verdict.level != Verdict.Level.RED && verdict.item != null && !verdict.item.accessory) {
-            card.addView(Ui.text(context, "To check online prices, show the brand and exact model of the new item.",
-                    17, Ui.MUTED, false), Ui.fullWidth(context, 12));
+            content.addView(Ui.text(context, "To check online prices, show the brand and exact model of the new item.",
+                    15, Ui.MUTED, false), Ui.fullWidth(context, 10));
         }
-        card.addView(Ui.text(context, verdict.trustScore.explanation, 18, Ui.MUTED, false), Ui.fullWidth(context, 10));
+        content.addView(Ui.text(context, verdict.trustScore.explanation, 16, Ui.MUTED, false), Ui.fullWidth(context, 10));
         if (!verdict.scoreBreakdown.isEmpty()) {
-            card.addView(scoreBreakdown(context, verdict, pad), Ui.fullWidth(context, 12));
+            content.addView(scoreBreakdown(context, verdict, sectionPad), Ui.fullWidth(context, 10));
         }
+        panel.addView(scroll(context, content), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        View divider = new View(context);
+        divider.setBackgroundColor(Ui.LINE);
+        panel.addView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 1)));
+        panel.addView(verdictActions(context, verdict, familyName, actions, pad), Ui.fullWidth(context, 0));
+        return panel;
+    }
 
+    private static View verdictActions(Context context, Verdict verdict, String familyName, Actions actions, int pad) {
+        LinearLayout footer = new LinearLayout(context);
+        footer.setOrientation(LinearLayout.VERTICAL);
+        footer.setPadding(pad, Ui.dp(context, 8), pad, pad);
         if (verdict.suggestsFamilyCheck()) {
             String who = familyName == null || familyName.trim().isEmpty() ? "family" : familyName.trim();
-            Button family = Ui.button(context, "Ask " + who + " to check", true);
+            Button family = compactButton(context, "Ask " + who + " to check", true);
             family.setOnClickListener(view -> actions.onAskFamily());
-            card.addView(family, Ui.fullWidth(context, 18));
+            footer.addView(family, Ui.fullWidth(context, 0));
         }
-        Button again = Ui.button(context, "Read it to me again", false);
+        LinearLayout shortcuts = new LinearLayout(context);
+        Button again = compactButton(context, "Read again", false);
         again.setOnClickListener(view -> actions.onReadAgain());
-        card.addView(again, Ui.fullWidth(context, 10));
-        Button close = Ui.button(context, verdict.level == Verdict.Level.RED ? "Close and go back" : "Close", false);
+        shortcuts.addView(again, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        Button close = compactButton(context, "Close", false);
         close.setOnClickListener(view -> actions.onClose());
-        card.addView(close, Ui.fullWidth(context, 10));
-
-        StringBuilder footer = new StringBuilder(
-                "Scout checks what is visible on the screen. Verify unexpected requests independently.");
-        footer.append("\n").append(sourceLabel(verdict));
-        card.addView(Ui.text(context, footer.toString(), 15, Ui.MUTED, false), Ui.fullWidth(context, 16));
-        return scroll(context, card);
+        LinearLayout.LayoutParams closeSize = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        closeSize.setMarginStart(Ui.dp(context, 8));
+        shortcuts.addView(close, closeSize);
+        footer.addView(shortcuts, Ui.fullWidth(context, verdict.suggestsFamilyCheck() ? 6 : 0));
+        return footer;
     }
 
     static View confirmShopScreenshot(Context context, ListingCapture first, ListingCapture second,
@@ -161,22 +170,28 @@ final class VerdictPanel {
         section.setOrientation(LinearLayout.VERTICAL);
         section.setBackground(Ui.outlined(context, Ui.SURFACE, Ui.LINE, 14));
         section.setPadding(pad, pad, pad, pad);
-        section.addView(Ui.text(context, "Singapore price comparison", 19, Ui.INK, true));
+        LinearLayout heading = new LinearLayout(context);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        heading.addView(Ui.text(context, "Singapore price comparison", 17, Ui.INK, true),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         String listingPrice = query.listingCents() > 0 ? PriceComparison.sgd(query.listingCents()) : "NIL";
-        section.addView(Ui.text(context, query.product() + " · Your price " + listingPrice,
-                18, Ui.INK, false), Ui.fullWidth(context, 4));
+        TextView price = Ui.text(context, listingPrice, 15, Ui.MUTED, false);
+        price.setContentDescription(query.listingCents() > 0 ? "Listing price " + listingPrice : "Listing price unavailable");
+        heading.addView(price);
+        section.addView(heading, Ui.fullWidth(context, 0));
+        section.addView(Ui.text(context, query.product(), 15, Ui.MUTED, false), Ui.fullWidth(context, 4));
         boolean canCompare = ShoppingSearch.available() || OfficialPrices.hasDirectPage(query);
-        TextView summary = Ui.text(context, canCompare
-                ? "Scout checks the brand's Singapore price first."
-                : "Open Google Shopping to compare offers for this model.", 17, Ui.MUTED, false);
+        TextView summary = Ui.text(context, "", 16, Ui.MUTED, false);
+        summary.setVisibility(View.GONE);
         summary.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         section.addView(summary, Ui.fullWidth(context, 6));
 
-        Button openShopping = Ui.button(context, "Open Google Shopping", false);
+        Button openShopping = compactButton(context, "Open Google Shopping", false);
         openShopping.setOnClickListener(view -> openShoppingLink(context, query.googleShoppingUrl(), onClose));
         if (canCompare) {
-            Button check = Ui.button(context, "Compare online prices", false);
-            section.addView(check, Ui.fullWidth(context, 10));
+            openShopping.setVisibility(View.GONE);
+            Button check = compactButton(context, "Compare online prices", false);
+            section.addView(check, Ui.fullWidth(context, 7));
             LinearLayout offers = new LinearLayout(context);
             offers.setOrientation(LinearLayout.VERTICAL);
             section.addView(offers, Ui.fullWidth(context, 0));
@@ -184,7 +199,8 @@ final class VerdictPanel {
             check.setOnClickListener(view -> {
                 check.setEnabled(false);
                 offers.removeAllViews();
-                summary.setText("Checking the brand price, then retailer offers if needed…");
+                summary.setVisibility(View.VISIBLE);
+                summary.setText("Checking online prices…");
                 worker.execute(() -> {
                     PriceComparison comparison = ShoppingSearch.compare(query);
                     main.post(() -> {
@@ -192,11 +208,12 @@ final class VerdictPanel {
                         check.setEnabled(true);
                         check.setText("Compare again");
                         showOnlinePrices(context, comparison, summary, offers, onClose);
+                        openShopping.setVisibility(View.VISIBLE);
                     });
                 });
             });
         }
-        section.addView(openShopping, Ui.fullWidth(context, 10));
+        section.addView(openShopping, Ui.fullWidth(context, 7));
         return section;
     }
 
@@ -223,7 +240,7 @@ final class VerdictPanel {
                         + official.seller() + "\n" + official.title() + "\n" + difference + (comparison.unusuallyLow()
                         ? " Check that the listing includes the complete item and correct option before paying." : ""));
             }
-            Button source = Ui.button(context, "View official product page", false);
+            Button source = compactButton(context, "View official product page", false);
             boolean separateRangeSources = officialPrice.referenceOnly()
                     && officialPrice.highestCents() != official.cents()
                     && !officialPrice.upper().sourceUrl().equals(official.sourceUrl());
@@ -231,7 +248,7 @@ final class VerdictPanel {
             source.setOnClickListener(view -> openShoppingLink(context, official.sourceUrl(), onClose));
             offers.addView(source, Ui.fullWidth(context, 8));
             if (separateRangeSources) {
-                Button upper = Ui.button(context, "View higher-priced official option", false);
+                Button upper = compactButton(context, "View higher-priced official option", false);
                 upper.setOnClickListener(view -> openShoppingLink(context, officialPrice.upper().sourceUrl(), onClose));
                 offers.addView(upper, Ui.fullWidth(context, 8));
             }
@@ -259,7 +276,7 @@ final class VerdictPanel {
                     + PriceComparison.sgd(comparison.highestCents()));
         }
         for (PriceComparison.Offer offer : comparison.offers()) {
-            Button link = Ui.button(context, offer.seller() + " · " + PriceComparison.sgd(offer.cents()), false);
+            Button link = compactButton(context, offer.seller() + " · " + PriceComparison.sgd(offer.cents()), false);
             link.setContentDescription(link.getText() + ". " + offer.title() + ". Open offer.");
             link.setOnClickListener(view -> openShoppingLink(context, offer.sourceUrl(), onClose));
             offers.addView(link, Ui.fullWidth(context, 8));
@@ -279,24 +296,24 @@ final class VerdictPanel {
     private static View scoreBreakdown(Context context, Verdict verdict, int pad) {
         LinearLayout section = new LinearLayout(context);
         section.setOrientation(LinearLayout.VERTICAL);
-        Button toggle = Ui.button(context, "Show score breakdown", false);
+        Button toggle = compactButton(context, "Show score breakdown", false);
         section.addView(toggle, Ui.fullWidth(context, 0));
 
         LinearLayout details = new LinearLayout(context);
         details.setOrientation(LinearLayout.VERTICAL);
         details.setBackground(Ui.outlined(context, Ui.SURFACE, Ui.LINE, 14));
         details.setPadding(pad, 0, pad, pad);
-        details.addView(Ui.text(context, "NIL means Scout could not assess that detail.", 17, Ui.MUTED, false),
-                Ui.fullWidth(context, 12));
+        details.addView(Ui.text(context, "NIL means Scout could not assess that detail.", 15, Ui.MUTED, false),
+                Ui.fullWidth(context, 10));
         for (ListingEvidence.ScoreRow row : verdict.scoreBreakdown) {
-            details.addView(Ui.text(context, row.label() + " · " + row.effect(), 18, Ui.INK, true),
-                    Ui.fullWidth(context, 12));
+            details.addView(Ui.text(context, row.label() + " · " + row.effect(), 16, Ui.INK, true),
+                    Ui.fullWidth(context, 10));
             if (!row.evidence().isEmpty()) {
-                details.addView(Ui.text(context, row.evidence(), 17, Ui.MUTED, false), Ui.fullWidth(context, 4));
+                details.addView(Ui.text(context, row.evidence(), 15, Ui.MUTED, false), Ui.fullWidth(context, 4));
             }
         }
         details.setVisibility(View.GONE);
-        section.addView(details, Ui.fullWidth(context, 8));
+        section.addView(details, Ui.fullWidth(context, 7));
         toggle.setOnClickListener(view -> {
             boolean expanded = details.getVisibility() == View.VISIBLE;
             details.setVisibility(expanded ? View.GONE : View.VISIBLE);
@@ -305,43 +322,43 @@ final class VerdictPanel {
         return section;
     }
 
-    private static View itemConfirmation(Context context, ListingItem item, int pad, Runnable onClose) {
+    private static View itemConfirmation(Context context, ListingItem item, Runnable onClose) {
         LinearLayout section = new LinearLayout(context);
         section.setOrientation(LinearLayout.VERTICAL);
         section.setBackground(Ui.outlined(context, Ui.SURFACE, Ui.LINE, 14));
+        int pad = Ui.dp(context, 11);
         section.setPadding(pad, pad, pad, pad);
-        section.addView(Ui.text(context, "What Scout sees", 18, Ui.PURPLE, true));
-        section.addView(Ui.text(context, item.title(), 24, Ui.INK, true), Ui.fullWidth(context, 4));
-        if (!item.option.isEmpty()) {
-            section.addView(Ui.text(context, "Selected option: " + item.option, 19, Ui.INK, false),
-                    Ui.fullWidth(context, 4));
+        section.addView(Ui.text(context, "What is this?", 17, Ui.PURPLE, true));
+        section.addView(Ui.text(context, item.title(), 19, Ui.INK, true), Ui.fullWidth(context, 3));
+        if (!item.option.isEmpty() && !item.option.equalsIgnoreCase(item.title())) {
+            section.addView(Ui.text(context, "Selected option: " + item.option, 15, Ui.MUTED, false),
+                    Ui.fullWidth(context, 3));
         }
-        if (!item.evidence.isEmpty() && !item.evidence.equalsIgnoreCase(item.name)) {
-            section.addView(Ui.text(context, "Listing says “" + item.evidence + "”", 17, Ui.MUTED, false),
-                    Ui.fullWidth(context, 4));
+        if (item.accessory) {
+            section.addView(Ui.text(context, "Accessory", 15, Ui.MUTED, false), Ui.fullWidth(context, 3));
         }
-        section.addView(Ui.text(context, item.guidance(), 18, Ui.INK, false), Ui.fullWidth(context, 6));
         if (!item.canConfirm()) return section;
 
-        Button yes = Ui.button(context, "Yes, that's what I wanted", false);
-        Button other = Ui.button(context, "I wanted something else", false);
+        Button yes = compactButton(context, "Yes, that's what I wanted", false);
+        Button other = compactButton(context, "I wanted something else", false);
         yes.setOnClickListener(view -> onClose.run());
         other.setOnClickListener(view -> {
             onClose.run();
             Toast.makeText(context, "Find the item you wanted and check it before paying.", Toast.LENGTH_LONG).show();
         });
-        section.addView(yes, Ui.fullWidth(context, 10));
-        section.addView(other, Ui.fullWidth(context, 8));
+        section.addView(yes, Ui.fullWidth(context, 7));
+        section.addView(other, Ui.fullWidth(context, 5));
         return section;
     }
 
-    static String sourceLabel(Verdict verdict) {
-        String seconds = String.format(Locale.ROOT, "%.1f s", verdict.latencyMs / 1000.0);
-        switch (verdict.source) {
-            case AI: return "AI check · " + seconds;
-            case BASIC: return "Basic check on this phone · " + seconds;
-            default: return "Not checked";
-        }
+    private static Button compactButton(Context context, String label, boolean primary) {
+        Button button = Ui.button(context, label, primary);
+        button.setTextSize(16);
+        button.setMinHeight(Ui.dp(context, 48));
+        int horizontal = Ui.dp(context, 10);
+        int vertical = Ui.dp(context, 6);
+        button.setPadding(horizontal, vertical, horizontal, vertical);
+        return button;
     }
 
     private static LinearLayout card(Context context) {

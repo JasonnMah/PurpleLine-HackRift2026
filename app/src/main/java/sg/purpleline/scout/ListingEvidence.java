@@ -11,19 +11,36 @@ record ListingEvidence(ListingItem item, String seller, String badge, Number sho
                        PriceComparison.Query priceQuery) {
     record ScoreRow(String label, String effect, String evidence) {}
 
+    static final int MIN_SHOP_RATINGS = 10;
     private static final String NIL = "NIL";
     private static final int UNAVAILABLE = -1;
     private static final double MIN_ITEM_RATING = 4.5;
     private static final String COUNT = "([0-9]+(?:,[0-9]{3})*(?:\\.[0-9]+)?)[\\s\\p{Zs}]*([km])?\\+?";
     private static final String STARS = "([0-9]+(?:\\.[0-9]+)?)\\s*(?:stars?|★|/\\s*5)?";
+    private static final String RATING_LABEL = "(?:(?:item|product)\\s+)?(?:ratings?|reviews?)";
     private static final Pattern ITEM_REVIEWS = Pattern.compile(STARS + "\\s*\\(\\s*" + COUNT
-            + "\\s*(?:ratings?|reviews?)?\\s*\\)", Pattern.CASE_INSENSITIVE);
+            + "\\s*(?:" + RATING_LABEL + ")?\\s*\\)", Pattern.CASE_INSENSITIVE);
     private static final Pattern ITEM_REVIEWS_WITH_LABEL = Pattern.compile(STARS
-            + "(?:\\s+|\\s*[·•,]\\s*)(?:(?:from|based on)\\s+)?" + COUNT
-            + "\\s*(?:ratings?|reviews?)", Pattern.CASE_INSENSITIVE);
+            + "(?:\\s+|\\s*[·•,]\\s*)(?:(?:from|based on)\\s+)?" + COUNT + "\\s*" + RATING_LABEL,
+            Pattern.CASE_INSENSITIVE);
     private static final Pattern SALES = Pattern.compile(COUNT + "\\s+sold", Pattern.CASE_INSENSITIVE);
     private static final Pattern SALES_WITH_LABEL_FIRST = Pattern.compile(
             "sold(?:\\s*:\\s*|\\s+)" + COUNT, Pattern.CASE_INSENSITIVE);
+
+    boolean hasClearPrice() {
+        return PriceComparison.parseCents(price) > 0;
+    }
+
+    boolean hasShopHistory() {
+        return !seller.isEmpty() && shopCount != null && shopCount.intValue() >= MIN_SHOP_RATINGS;
+    }
+
+    boolean hasUnusuallyLowPrice() {
+        // Apply the same numerical threshold as the independent price comparison.
+        long current = PriceComparison.parseCents(price);
+        long reference = PriceComparison.parseCents(priceReference);
+        return item.canConfirm() && current > 0 && current * 10 <= reference * 7;
+    }
 
     int itemReviewBonus() {
         String visible = itemRating.replace('\u00a0', ' ').replace('\u202f', ' ').trim();

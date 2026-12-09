@@ -322,7 +322,7 @@ public final class PillService extends Service {
             return;
         }
         ShopeeScrollService scroll = ShopeeScrollService.active();
-        int window = fresh && scroll != null && ScamAnalyzer.hasAiKey() && !Images.looksBlank(shot)
+        int window = fresh && scroll != null && !Images.looksBlank(shot) && analyzer.hasAiService()
                 ? scroll.listingWindow() : ShopeeScrollService.NO_WINDOW;
         if (window == ShopeeScrollService.NO_WINDOW) analyzeFrames(id, screens, null);
         else captureNextScreen(id, screens, scroll, window);

@@ -5,7 +5,7 @@ Team PurpleLine's repo for HackRift 2026
 
 Scout helps people in Singapore spot scams and fraud in messages, shopping listings and payment requests. Tap the floating **Check** pill or import a screenshot. Scout checks what it can see and reads its verdict aloud:
 
-- **Green:** Scout identified the item and price, found supporting shop details, and detected no warning signs. Check the item and option before deciding.
+- **Green:** Scout could identify the item, current price and seller. The shop has a visible Shopee Mall badge or a strong rating supported by enough reviews, and Scout saw no concrete warning in the captured views. Confirm the option and use marketplace checkout if you decide to buy.
 - **Yellow:** a warning needs verification, or there is too little visible evidence to judge. A message or checkout-only check stays yellow when Scout finds no explicit warning.
 - **Red:** stop, this looks like a scam.
 
@@ -31,42 +31,45 @@ When the option or listing price is unclear, Scout can show prices across known 
 
 When Scout cannot confirm an official price, it searches Singapore Google Shopping. It needs comparable offers from at least three sellers to show an average, median and range. A large price difference is a reason to check what the seller will send and whether the seller is authorised. Promotions and differences in condition or options can affect the price.
 
-The known JBL Flip 7 product page can be checked directly. Set **SEARCHAPI_API_KEY** in the ignored **.env** file and rebuild the debug app to enable scoped official-site searches and the market estimate. **Open Google Shopping** is available for manual comparison.
+The known JBL Flip 7 and JBL Go 4 product pages can be checked directly. To enable scoped official-site searches and market estimates, set **SEARCHAPI_API_KEY** on the relay and **SCOUT_PRICE_SEARCH=true** for the Android build. **Open Google Shopping** is available for manual comparison.
 
 ### Add a shop screenshot
 
 After checking a listing with the floating pill, tap **Add shop screenshot**. Keep the same listing open or open its seller profile, show the seller name and ratings, then tap **Check** again. Scout keeps the item reviews, sales and price from the first view and adds shop evidence from the second. If Scout cannot link the views from what it can read, it asks you to confirm the seller. Conflicting listing details keep the checks separate.
 
-### Overall trust score
+### Trust score
 
 The floating Check button and screenshot imports show and read aloud the same 0–100% score alongside the verdict. Gemini extracts visible details. Scout calculates the percentage locally using fixed rules. The percentage describes the evidence on this screen. It has not been calibrated as a probability that a purchase is safe.
 
-The first matching row sets the score. Seller details cannot offset a warning.
+The first matching row sets the score. Direct requests take priority over seller reviews and price. A small number of shop ratings means limited history. Price and shop-record concerns prompt the shopper to check further, even when both appear.
 
-| Visible evidence | Overall trust score |
+| Visible evidence | Trust score |
 |---|---|
 | Explicit phishing or suspicious prize claim request | 0% |
 | Giveaway invitation with a link and limited evidence about its sender | 30% |
 | Seller asks to pay or move the deal outside the marketplace | 0% |
 | Both a comparable-price warning and a shop-record warning | 20% |
-| Comparable-price warning alone | 30% |
-| Shop-record warning alone | 35% |
-| Listing with at least one qualifying signal and no warnings | Start at 50%. Add 20 points for a visible marketplace badge. For a shop rated at least 4.5/5, add 20 points for 10–99 shop ratings or 25 points for 100 or more. For an item rated at least 4.5/5, add 1 point for 10–49 ratings, 2 for 50–99, or 3 for 100 or more. Add 1 point for 100–999 sold or 2 for 1,000 or more. |
-| Too little evidence to score, including a blocked screen or an unreadable listing | Overall trust score unavailable |
+| Current price at least 30% below a visible comparable offer for the same item, option, quantity and condition | 30% |
+| Shop rated below 3/5 from at least 10 shop ratings | 35% |
+| Listing with at least one qualifying signal and no warnings | Start at 50%. For an item rated at least 4.5/5, add 1 point for 10–49 ratings, 2 for 50–99, or 3 for 100 or more. Add 1 point for 100–999 sold or 2 for 1,000 or more. Once the item, price and seller are clear, add 15 points for a visible Shopee Mall badge and 20 points for a shop rated at least 4.5/5 from 10–99 ratings, or 25 points from 100 or more. The maximum is 95%. |
+| Too little evidence to score, including a blocked screen or an unreadable listing | Trust score unavailable |
 
-The score breakdown marks evidence Scout could not assess as **NIL**. Those checks contribute no points. For example, a visible price and an item with 4.8 stars from 262 reviews give 53% when no other signals are visible. An unseen shop rating is shown as NIL.
+The score breakdown marks missing or ambiguous details as **NIL**. A listing with 4.8 stars from 262 item ratings and no other qualifying evidence scores 53% and stays yellow. The brand name and the seller name can differ.
 
 A listing stays yellow when the item, selected option, current price or shop still needs checking. The online price comparison displays its evidence in a separate card.
 
 Earlier prototype tests included a Huawei running Android 10 and an Android emulator. The phone identified a black JBL Flip 7 cover from an imported synthetic listing and both item-confirmation buttons worked. The emulator showed red for a direct PayNow request and yellow for an unreadable screen. Testing with shoppers and measuring accuracy on labelled real listings are still open.
+Unit tests cover the decision rules. The screenshot benchmark below measures what Gemini reads from the images you provide. Use listings whose outcome you can verify to measure accuracy.
 
 ### Set up
 
-1. Copy `.env.example` to `.env` in the repo root and set `GEMINI_API_KEY`. Get a key from Google AI Studio. `.env` is ignored by git.
-2. Open the repo in Android Studio with JDK 17 or later and Android SDK 35. Run the **app** configuration on an Android 8.0 (API 26) or later phone or emulator. From the command line, run `gradlew assembleDebug`. The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
-3. After changing `.env`, rebuild. The key is read at build time.
+1. For local testing, copy `.env.example` to `.env`, set `GEMINI_API_KEY`, and run `node --env-file=.env backend/server.cjs` with Node 22 or later. The relay listens on `127.0.0.1:8787` by default.
+2. Connect a single Android device or emulator and run `adb reverse tcp:8787 tcp:8787`. Build and install the debug app with Android Studio and SDK 35. `gradlew assembleDebug` also produces `app/build/outputs/apk/debug/app-debug.apk`. By default the debug app reaches the local relay through the USB or emulator connection.
+3. For an install that works away from your computer, host `node backend/server.cjs` behind HTTPS. Set `GEMINI_API_KEY` in the host’s secret settings, and set `SCOUT_RELAY_URL` to the host’s HTTPS base URL when building the APK. Set `SCOUT_RELAY_HOST=0.0.0.0` only when the host’s ingress needs it. `GET /health` reports whether the backend has a Gemini key configured.
 
-The key is built into the APK, so anyone who has the APK can extract it. This is a prototype shortcut. Use a key made only for this demo, don't publish the APK, and delete the key after HackRift.
+For Render, the root `render.yaml` defines a free Singapore web service. Create the Blueprint from the feature branch and enter `GEMINI_API_KEY` in Render’s secret settings. Build the APK with the service’s HTTPS URL, then attach the signed APK to a GitHub Release. Set `SCOUT_APK_URL` on the relay to the direct release asset link. The root page then gives judges a single link to open and wakes the relay before installation on a free instance.
+
+Users can tap **Check** as soon as the app has a reachable relay. The relay accepts up to three JPEG views per check and logs only the route category and status. Its connection, per-minute and daily limits apply per server instance. Use restricted ingress for a demo and enforce shared limits at the ingress if running multiple instances. Configure `SCOUT_RELAY_PER_MINUTE` and `SCOUT_RELAY_PER_DAY` to suit the provider quota.
 
 ### Use
 
@@ -89,6 +92,7 @@ Scout sends each new AI check with `store: false`. An exact repeat within 30 sec
 ### Test
 
 - Unit tests: `gradlew testDebugUnitTest`
+- Relay tests: `node --test backend/server.test.cjs`
 - Scam benchmark (needs a key and your own screenshots): see `tests/benchmark/README.md`, then run `node tests/benchmark/run.cjs` with Node 18 or later.
 - User test with older shoppers: `docs/user-test-sheet.md`
 
@@ -96,4 +100,4 @@ The message-check build passed all 34 Android unit tests. A synthetic WhatsApp p
 
 ### Change the AI check
 
-The prompt and extraction schema are in `app/src/main/assets/scam_check.json`. The app and benchmark both read this file. The app uses `VerdictParser.java` to rank the evidence and compose the verdict, next step, and read-aloud reason. Set `GEMINI_MODEL` and `GEMINI_THINKING_LEVEL` in `.env` to try other models. The default is `gemini-3.5-flash-lite`, which is the fastest. `gemini-4-hydrogen` with `GEMINI_THINKING_LEVEL=low` is more careful but slower.
+The prompt and extraction schema are in `backend/scam_check.json`. The relay and benchmark share this file. The app uses `VerdictParser.java` to rank the evidence and compose the verdict, next step, and read-aloud reason. Set `GEMINI_MODEL` and `GEMINI_THINKING_LEVEL` in the relay environment to try other models. The default is `gemini-3.5-flash-lite`.
